@@ -35,6 +35,16 @@ public static class WhisperPairSelfTest
             WhisperPairStrategy.Extended, "C4022CE2AD64");
         Check(results, "EXT.flags", extended[1] == 0x10);
 
+        var (noFlags, _) = KeyBasedPairingProber.BuildRequest(
+            WhisperPairStrategy.NoFlags, "C4022CE2AD64");
+        Check(results, "NOFLAGS.flags", noFlags[1] == 0x00);
+        Check(results, "NOFLAGS.address", Convert.ToHexString(noFlags, 2, 6) == "C4022CE2AD64");
+
+        var (bondOnly, _) = KeyBasedPairingProber.BuildRequest(
+            WhisperPairStrategy.InitiateBondingOnly, "C4022CE2AD64");
+        Check(results, "BONDONLY.flags", bondOnly[1] == 0x01);
+        Check(results, "BONDONLY.salt", Convert.ToHexString(bondOnly, 8, 8) != "0000000000000000");
+
         // Răspuns standard: [0x01][BR/EDR addr x6]
         byte[] standard = Convert.FromHexString("01A457A0DA601D000000000000000000");
         Check(results, "parse.standard",
