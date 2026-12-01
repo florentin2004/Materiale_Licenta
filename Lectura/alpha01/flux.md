@@ -196,6 +196,171 @@ Această secțiune descrie **comportamentul așteptat**, nu un output real. Outp
 
 ---
 
+## 4. Plan: de la detecția actuală la dovada WhisperPair (brief pentru Qwen.ai)
+
+> **Scop:** document de lucru care poate fi dat direct lui Qwen.ai. Descrie ce avem deja, ce lipsește față de paperul *One Tap to Hijack Them All* (KU Leuven, `Lectura/Whisperpair/whisperpair.pdf`), cum ar arăta codul și dacă este nevoie de un VM Linux. **Nu schimbă comportamentul actual** și nu conține cod final.
+
+### 4.1 Context scurt
+
+`BluetoothAuditor` este o aplicație .NET 10 / WinRT pentru Windows care:
+1. detectează pasiv dispozitive BLE și extrage `FastPair_ModelID` din advertising;
+2. rulează un triaj pe reguli (`ReconEngine` + `vulnerabilities.json`);
+3. opțional, sondează GATT (`--active-scan`) și citește `0x180A` / `0x1800` / caracteristicile `0xFE2C`.
+
+Ținta finală este să reproducem **dovada de vulnerabilitate WhisperPair** (CVE-2025-36911): un Provider Fast Pair acceptă o cerere *Key-based Pairing* în timp ce **nu** este în pairing mode.
+
+### 4.2 Ce avem deja vs. ce cere paperul
+
+| Pas | Paper (§4.3 / §5 / §6.1) | Cod actual | Status |
+|---|---|---|---|
+| 1 | Model ID (advertising sau caracteristica `FE2C1233`) | `FastPair_ModelID` din `0x16` + citire `fe2c1233` | parțial |
+| 2 | Cheie publică *Anti-Spoofing* pentru Model ID | — | lipsește |
+| 3 | ECDH secp256r1 + SHA-256(x) → AES-128 | — | lipsește |
+| 4 | Payload 16 octeți (adresă BLE + nonce + flags), AES-128-ECB | — | lipsește |
+| 5 | Scriere pe `FE2C1234` (Key-based Pairing) + notificări | doar citire pe `0xFE2C` | lipsește |
+| 6 | Interpretare răspuns: Provider trimite adresa BR/EDR → predicat neenforțat | — | lipsește |
+| 7 | Attach BR/EDR + passkey + account key / Find Hub | — | în afara scopului inițial |
+
+Concluzie: azi putem afirma „expune Fast Pair și permite citire neautentificată” (`Probabil`), **nu** „WhisperPair confirmat”.
+
+Caracteristici Fast Pair relevante (serviciu `0xFE2C`):
+
+| Caracteristică | UUID | Rol |
+|---|---|---|
+| Model ID | `FE2C1233-8366-4814-8EB0-01DE32100BEA` | citește Model ID-ul (deja folosit în demo) |
+| Key-based Pairing | `FE2C1234-8366-4814-8EB0-01DE32100BEA` | aici se scrie cererea criptată |
+| Passkey | `FE2C1235-8366-4814-8EB0-01DE32100BEA` | passkey numeric după răspuns |
+| Account Key | `FE2C1236-8366-4814-8EB0-01DE32100BEA` | Find Hub / tracking |
+
+### 4.3 Cum ar arăta codul (module propuse)
+
+Nu modificăm `ActiveGattProber` existent. Adăugăm module separate, apelate doar sub un flag explicit (propunere: `--fastpair-test`), ca sondarea sigură să rămână default.
+
+```text
+Lectura/alpha01/ActiveDetection/
+├─ ActiveGattProber.cs          # existent: citire 0x180A/0x1800/0xFE2C
+├─ FastPairCrypto.cs            # nou: ECDH P-256, SHA-256, AES-128-ECB
+├─ FastPairModelCatalog.cs      # nou: Model ID -> cheie publică Anti-Spoofing
+└─ KeyBasedPairingProber.cs     # nou: scriere + notificări + interpretare răspuns
+```
+
+Schițe de semnături (intenționat fără implementare):
+
+```csharp
+// ActiveDetection/FastPairCrypto.cs
+public static class FastPairCrypto
+{
+    // pereche efemeră secp256r1 (NIST P-256)
+    public static (byte[] PrivateKey, byte[] PublicKey) GenerateEphemeralKeyPair();
+
+    // ECDH(priv, providerPub) -> SHA-256(x) -> primii 16 octeți = cheie AES-128
+    public static byte[] DeriveAntiSpoofingKey(byte[] privateKey, byte[] providerPublicKey);
+
+    // AES-128-ECB, un singur bloc de 16 octeți, fără padding
+    public static byte[] EncryptBlock(byte[] key, byte[] plaintext);
+}
+```
+
+```csharp
+// ActiveDetection/FastPairModelCatalog.cs
+public sealed record FastPairModelInfo(
+    string ModelId,
+    byte[] AntiSpoofingPublicKey,
+    string? ProductName);
+
+public interface IFastPairModelCatalog
+{
+    bool TryGet(string modelId, out FastPairModelInfo info);
+}
+```
+
+```csharp
+// ActiveDetection/KeyBasedPairingProber.cs
+public sealed record KeyBasedPairingResult(
+    bool ModelIdKnown,
+    bool AntiSpoofingKeyKnown,
+    bool WriteAccepted,
+    bool ProviderReplied,
+    string? ProviderBrEdrAddress,
+    string Evidence);
+
+public static class KeyBasedPairingProber
+{
+    public static Task<KeyBasedPairingResult> ProbeAsync(
+        BluetoothDeviceRecord record,
+        IFastPairModelCatalog catalog,
+        CancellationToken ct = default);
+}
+```
+
+Fluxul lui `ProbeAsync`:
+1. conectare BLE la `record.MacAddress` (refolosim retry-ul existent);
+2. citire Model ID din `FE2C1233` dacă nu e deja în advertising;
+3. lookup cheie publică în catalog;
+4. `GenerateEphemeralKeyPair` + `DeriveAntiSpoofingKey`;
+5. construire payload 16 octeți (adresa BLE curentă + nonce + flags) → `EncryptBlock`;
+6. `WriteClientCharacteristicConfigurationDescriptorAsync(Notify)` pe `FE2C1234`;
+7. `WriteValueAsync` cu `ciphertext || publicKey`;
+8. așteptare notificare (timeout ~5 s): dacă primești răspuns → `ProviderReplied = true` (vulnerabil); dacă nu → `ProviderReplied = false` (posibil imun / altă eroare);
+9. return `KeyBasedPairingResult`.
+
+În `ReconEngine`, `WHISPERPAIR-GFPS` ar urca la `Probabil` (sau un nivel nou `Confirmat`) doar când `ProviderReplied == true`.
+
+### 4.4 Întrebarea despre `Advertisement.Connectable`
+
+> **Întrebarea utilizatorului:** „Eu pot cumva să cresc numărul de device care să aibă `Advertisement.Connectable == true`? Pentru asta trebuie să le închid conexiunea curentă? Să fie un fel de DoS?”
+
+**Răspuns scurt:** `Connectable` este un bit din pachetul de advertising, setat de firmware-ul dispozitivului — nu poate fi „crescut” din scanner. Nu este un număr pe care îl controlează aplicația.
+
+**Ce este, de fapt:** `BluetoothLEAdvertisementWatcher` raportează tipul PDU-ului:
+- `ADV_IND` / `ADV_DIRECT_IND` → conectabil (`Connectable == true`);
+- `ADV_NONCONN_IND` / `ADV_SCAN_IND` → neconectabil.
+
+**Cum vezi mai multe dispozitive conectabile:**
+1. **Mod pairing/discoverable** — dispozitivul intră în advertising conectabil și (la Fast Pair) reclamă Model ID. Este metoda curată.
+2. **Deconectare de la hostul curent** — oprești Bluetooth pe telefon, scoți telefonul din rază sau dai „forget”. Nu este DoS: doar eliberezi link-ul existent.
+3. **Dispozitive multipoint** — pot rămâne conectabile și când sunt conectate la alt host.
+4. **Nu recomandat:** jamming / forced disconnect / pachete malformate = DoS, în afara scopului, riscant legal și etic.
+
+**Nuanță importantă din paper:** atacul WhisperPair funcționează **cu dispozitivul conectat la telefon** (steady state). Autorii spun explicit că, atunci când nu e în pairing mode, Providerul advertisează un *account key filter* în loc de Model ID, dar **adresa BLE rămâne vizibilă** și caracteristica *Key-based Pairing* rămâne scriibilă. Conexiunea audio BR/EDR și conexiunea BLE GATT sunt transporturi separate, deci nu trebuie neapărat să deconectezi căștile de la telefon.
+
+**Consecință pentru cod:** filtrul actual `Advertisement.Connectable == true` este **prea restrictiv** pentru testul real. Pentru dovadă ar trebui să încercăm conexiunea și pe dispozitive care expun `0xFE2C` / account-key filter, nu doar pe cele marcate conectabile în acel moment. De verificat pe Windows dacă un dispozitiv deja conectat la PC mai apare în watcher.
+
+### 4.5 Windows/WinRT vs VM Linux — recomandare
+
+| Parte | Fezabil pe Windows/WinRT? | Observație |
+|---|---|---|
+| Crypto (P-256, SHA-256, AES-128-ECB) | **Da** | `ECDiffieHellman`, `SHA256`, `Aes` sunt în .NET; fără dependențe native |
+| Citire GATT / Model ID | **Da** | deja funcționează (`fe2c1233`) |
+| Scriere GATT + notificări | **Probabil da** | `WriteValueAsync`, `WriteClientCharacteristicConfigurationDescriptorAsync`, `ValueChanged` |
+| Attach BR/EDR + passkey | **Limitat** | pairing clasic programatic pe WinRT e incomod; mai realist pe BlueZ/Android |
+| Account key / Find Hub | **Nu recomandat** | implică cont Google și risc etic/legal; etapa ulterioară |
+
+**Recomandare:**
+- **Nu** muta tot proiectul pe Linux. `flux.md` și prototipul de detecție rămân pe Windows.
+- Pentru pașii 1–6 (dovada de vulnerabilitate), încearcă **întâi pe Windows**, într-un modul nou și sub flag explicit.
+- Dacă scrierea GATT / notificările se comportă imprevizibil pe WinRT, pregătește un **VM Linux cu BlueZ + dongle USB Bluetooth passthrough** (sau un Raspberry Pi). VM-ul este suficient pentru pașii 5–6; pentru pasul 7, Raspberry Pi/Android este mai sigur.
+- Companionul Linux poate sta separat în `Lectura/whisperpair-poc/` și poate folosi PoC-urile existente (`aalex954/whisperpair-poc-tool`, `Bazskillz/WhisperPair-PoC`).
+
+### 4.6 Blocaje și întrebări pentru Qwen.ai
+
+1. **Cheia Anti-Spoofing:** API-ul Google folosit de Android este nedocumentat public. Cum o obținem reproductibil — dataset local `fastpair_models.json`, extragere din PoC-uri, sau input manual? Fără ea, pașii 3–6 nu pot rula.
+2. **`Advertisement.Connectable` pe WinRT:** cum tratăm un dispozitiv deja conectat la PC/telefon? Merită să relaxăm filtrul la „orice dispozitiv cu `0xFE2C` sau Model ID”?
+3. **Scrierea GATT pe Windows:** funcționează `WriteValueAsync` pe `FE2C1234` cu `WriteWithoutResponse` pe un device neîmperecheat, sau Windows cere bonding înainte?
+4. **Structura payload-ului de 16 octeți:** confirmă layout-ul (adresă BLE + nonce + flags) și modul de calcul al nonce-ului pentru implementarea C#.
+5. **Valoarea `ProviderReplied`:** este suficient un singur răspuns (notificare) ca dovadă, sau trebuie confirmat și pasul de passkey/BR/EDR pentru a declara „vulnerabil”?
+6. **VM Linux:** merită pentru pașii 5–6, sau WinRT este suficient? Ce distribuție/versiune BlueZ recomanzi pentru un dongle USB passthrough?
+7. **Etică/scop:** cum limităm testul la propriile căști și cum formulăm în lucrare faptul că pașii 7 (account key / Find Hub) rămân teoretici?
+
+### 4.7 Constrângeri pe care le păstrăm
+
+- Testare **doar pe dispozitive proprii** (căștile Philips TAT3509 / `C4022CE2AD64`), cu consimțământ; fără ținte terțe.
+- Fără jamming, fără forced disconnect, fără atacuri DoS.
+- Modul nou **opt-in**, ca `--active-scan` să rămână non-invaziv.
+- `flux.md` rămâne sursa unică; outputul real se adaugă după teste pe Windows/VM.
+
+---
+
 ## COD
 
 "\alpha01\ActiveDetection\ActiveGattProber.cs"
