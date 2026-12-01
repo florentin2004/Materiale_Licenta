@@ -308,6 +308,15 @@ if (fastPairModelId != null &&
             strongSignal = true;
         }
 
+        // Dovada activă de la PoC-ul Key-based Pairing e suficientă ca semnal,
+        // chiar dacă scanarea pasivă nu a văzut 0xFE2C / Model ID în acest run.
+        bool whisperPairActiveConfirmed =
+            string.Equals(rule.Id, "WHISPERPAIR-GFPS", StringComparison.OrdinalIgnoreCase) &&
+            rec.Security?.WhisperPairActiveConfirmed == true;
+
+        if (whisperPairActiveConfirmed)
+            matched.Add("Confirmare activă WhisperPair: răspuns la Key-based Pairing (0xFE2C1234)");
+
         if (matched.Count == 0)
             return null;
 
@@ -328,8 +337,8 @@ if (fastPairModelId != null &&
         // Model ID-ul rămâne semnal puternic pentru triaj, dar nu pentru confirmare,
         // deoarece s-a dovedit instabil (valori diferite pe aceeași cască).
         // ============================================================
-        if (rule.Id == "WHISPERPAIR-GFPS" &&
-            rec.Security?.FastPairUnauthenticatedReadConfirmed == true)
+        if (string.Equals(rule.Id, "WHISPERPAIR-GFPS", StringComparison.OrdinalIgnoreCase) &&
+            (rec.Security?.FastPairUnauthenticatedReadConfirmed == true || whisperPairActiveConfirmed))
         {
             confidence = TriageConfidence.Probabil;
         }

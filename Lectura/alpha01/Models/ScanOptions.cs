@@ -19,6 +19,8 @@ public class ScanOptions
     public int ScanSeconds { get; private set; } = 8;
     public bool NoScan { get; private set; }
     public bool ActiveScan { get; private set; }
+    public bool WhisperPoc { get; private set; }
+    public bool WhisperSelfTest { get; private set; }
     public bool Connect { get; private set; }
     public string? ConnectFilter { get; private set; }
     public bool NoPrompt { get; private set; }
@@ -67,6 +69,20 @@ public class ScanOptions
                     result.Errors.Add($"Valoare invalidă pentru --scan: '{value}'. Se așteaptă un număr întreg pozitiv.");
             }
             else if (lower == "--active-scan") o.ActiveScan = true;
+            else if (lower == "--whisper-selftest") o.WhisperSelfTest = true;
+            else if (lower == "--whisper-poc")
+            {
+                o.WhisperPoc = true;
+                o.Connect = true;
+            }
+            else if (lower.StartsWith("--whisper-poc="))
+            {
+                o.WhisperPoc = true;
+                o.Connect = true;
+                string value = a[(a.IndexOf('=') + 1)..].Trim();
+                if (!string.IsNullOrEmpty(value))
+                    o.ConnectFilter = value;
+            }
             else if (lower is "--connect")
             {
                 o.Connect = true;
@@ -151,6 +167,8 @@ public class ScanOptions
           --no-scan                Sare peste scanarea BLE (analizeaza doar istoricul din devices_db.json).
           --connect[=<filtru>]     Ruleaza triajul pasiv (ReconEngine) si salveaza candidatii in recon_targets.json.
           --active-scan            Ruleaza sondarea activa GATT (enumera serviciile, citeste 0x180A si testeaza 0xFE2C) pe tintele conectabile.
+          --whisper-poc[=<MAC>]    PoC WhisperPair (CVE-2025-36911): scrie Key-based Pairing si citeste raspunsul. DOAR pe dispozitive proprii; necesita filtru MAC.
+          --whisper-selftest       Ruleaza testele deterministe (builder/parser/AES) fara hardware Bluetooth.
           --debug                  Afiseaza detalii suplimentare in timpul scanarii si filtrarii.
 
         Optiuni rezervate (parsate, dar inca nefolosite):
@@ -162,6 +180,8 @@ public class ScanOptions
           dotnet run -- --no-scan --connect=2CE2AD64
           dotnet run -- --scan=6 --connect=2CE2AD64 --active-scan
           dotnet run -- --no-scan --connect=D1D32CE2AD64 --active-scan
+          dotnet run -- --whisper-selftest
+          dotnet run -- --scan=10 --whisper-poc=C4022CE2AD64
         """);
     }
 }

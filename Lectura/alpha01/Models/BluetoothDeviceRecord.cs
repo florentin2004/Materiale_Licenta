@@ -99,6 +99,13 @@ public class PassiveSecurityInfo
     /// de după sondarea activă, fără a se baza pe Model ID (care s-a dovedit instabil).
     /// </summary>
     public bool FastPairUnauthenticatedReadConfirmed { get; set; }
+
+    /// <summary>
+    /// Flag setat de KeyBasedPairingProber când Providerul răspunde la o cerere
+    /// Key-based Pairing (0xFE2C1234) fără pairing mode. Confirmare activă
+    /// WhisperPair (CVE-2025-36911), mai puternică decât citirea neautentificată.
+    /// </summary>
+    public bool WhisperPairActiveConfirmed { get; set; }
 }
 
 public class BluetoothDeviceRecord
