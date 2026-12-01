@@ -148,7 +148,7 @@ public static class KeyBasedPairingProber
         BluetoothDeviceRecord record,
         int timeoutSeconds = 15,
         int maxRetries = 3,
-        int responseTimeoutSeconds = 5,
+        int responseTimeoutSeconds = 12,
         CancellationToken ct = default)
     {
         var result = new WhisperPairResult { TargetMac = record.MacAddress };
@@ -251,6 +251,10 @@ public static class KeyBasedPairingProber
                 return result;
             }
 
+            Console.WriteLine("  -> [WHISPER-POC] Caracteristici 0xFE2C (diagnostic):");
+            foreach (var ch in charsResult.Characteristics)
+                Console.WriteLine($"     {ch.Uuid} | {ch.CharacteristicProperties}");
+
             var characteristic = charsResult.Characteristics.FirstOrDefault(c =>
                 c.Uuid.ToString().Contains(KeyBasedPairingUuid, StringComparison.OrdinalIgnoreCase)) ??
                 charsResult.Characteristics.FirstOrDefault(c =>
@@ -266,14 +270,24 @@ public static class KeyBasedPairingProber
             bool canWrite =
                 characteristic.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Write) ||
                 characteristic.CharacteristicProperties.HasFlag(GattCharacteristicProperties.WriteWithoutResponse);
-            bool canNotify =
-                characteristic.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Notify) ||
-                characteristic.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Indicate);
 
-            if (!canWrite || !canNotify)
+            if (!canWrite)
             {
-                result.Evidence = $"Caracteristica {characteristic.Uuid} nu permite scriere + notificare " +
-                                  $"(write={canWrite}, notify={canNotify}).";
+                result.Evidence = $"Caracteristica {characteristic.Uuid} nu permite scriere " +
+                                  $"({characteristic.CharacteristicProperties}).";
+                return result;
+            }
+
+            // Abonează TOATE caracteristicile cu Notify/Indicate din 0xFE2C.
+            // Răspunsul KBP ar trebui să vină pe 0xFE2C1234, dar diagnosticăm și
+            // cazul în care firmware-ul trimite pe altă caracteristică.
+            var notifyCharacteristics = charsResult.Characteristics.Where(c =>
+                c.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Notify) ||
+                c.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Indicate)).ToList();
+
+            if (notifyCharacteristics.Count == 0)
+            {
+                result.Evidence = "Nicio caracteristică 0xFE2C nu suportă Notify/Indicate.";
                 return result;
             }
 
@@ -286,8 +300,8 @@ public static class KeyBasedPairingProber
                 {
                     byte[] payload = args.CharacteristicValue.ToArray();
                     string hex = Convert.ToHexString(payload);
-                    result.Notifications.Add(hex);
-                    Console.WriteLine($"  -> [WHISPER-POC] Notificare ({payload.Length} octeți): {hex}");
+                    result.Notifications.Add($"{sender.Uuid}:{hex}");
+                    Console.WriteLine($"  -> [WHISPER-POC] Notificare pe {sender.Uuid} ({payload.Length} octeți): {hex}");
                     pending.TrySetResult(payload);
                 }
                 catch (Exception ex)
@@ -296,15 +310,29 @@ public static class KeyBasedPairingProber
                 }
             }
 
-            characteristic.ValueChanged += OnValueChanged;
+            var subscribed = new List<GattCharacteristic>();
             try
             {
-                var cccd = await characteristic.WriteClientCharacteristicConfigurationDescriptorAsync(
-                    GattClientCharacteristicConfigurationDescriptorValue.Notify);
-
-                if (cccd != GattCommunicationStatus.Success)
+                foreach (var ch in notifyCharacteristics)
                 {
-                    result.Evidence = $"Activarea notificărilor pe 0xFE2C1234 a eșuat: {cccd}";
+                    var mode = ch.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Notify)
+                        ? GattClientCharacteristicConfigurationDescriptorValue.Notify
+                        : GattClientCharacteristicConfigurationDescriptorValue.Indicate;
+
+                    var cccd = await ch.WriteClientCharacteristicConfigurationDescriptorAsync(mode);
+                    result.Attempts.Add($"CCCD {ch.Uuid} -> {mode}: {cccd}");
+                    Console.WriteLine($"  -> [WHISPER-POC] CCCD {ch.Uuid} -> {mode}: {cccd}");
+
+                    if (cccd == GattCommunicationStatus.Success)
+                    {
+                        ch.ValueChanged += OnValueChanged;
+                        subscribed.Add(ch);
+                    }
+                }
+
+                if (subscribed.Count == 0)
+                {
+                    result.Evidence = "Activarea Notify/Indicate a eșuat pe toate caracteristicile 0xFE2C.";
                     return result;
                 }
 
@@ -330,6 +358,13 @@ public static class KeyBasedPairingProber
                     {
                         writeStatus = await characteristic.WriteValueAsync(
                             request.AsBuffer(), GattWriteOption.WriteWithResponse);
+
+                        if (writeStatus != GattCommunicationStatus.Success)
+                        {
+                            result.Attempts.Add($"{strategy}: WithResponse refuzat ({writeStatus}); încerc WriteWithoutResponse");
+                            writeStatus = await characteristic.WriteValueAsync(
+                                request.AsBuffer(), GattWriteOption.WriteWithoutResponse);
+                        }
                     }
                     catch (Exception ex)
                     {
@@ -362,7 +397,7 @@ public static class KeyBasedPairingProber
                     result.BrEdrAddressObserved = ParseProviderAddress(response, sharedSecret);
                     result.Evidence = string.IsNullOrEmpty(result.BrEdrAddressObserved)
                         ? $"Providerul a răspuns la {strategy}, dar adresa BR/EDR nu a putut fi extrasă."
-                        : $"Providerul a răspuns la {strategy} fără pairing mode; adresă BR/EDR: {result.BrEdrAddressObserved}.";
+                        : $"Providerul a răspuns la {strategy}; adresă BR/EDR: {result.BrEdrAddressObserved}.";
                     Console.WriteLine($"  -> [!] {result.Evidence}");
                     break;
                 }
@@ -376,7 +411,8 @@ public static class KeyBasedPairingProber
             }
             finally
             {
-                characteristic.ValueChanged -= OnValueChanged;
+                foreach (var ch in subscribed)
+                    ch.ValueChanged -= OnValueChanged;
             }
         }
 

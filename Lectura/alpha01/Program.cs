@@ -168,7 +168,7 @@ public class Program
                                         + "- se încearcă oricum, conform paperului.");
 
                         WhisperPairResult result = await KeyBasedPairingProber.ExecuteAsync(
-                            target, timeoutSeconds: 15, maxRetries: 3, responseTimeoutSeconds: 5);
+                            target, timeoutSeconds: 15, maxRetries: 3, responseTimeoutSeconds: 12);
 
                         target.LastScanMode = "Active(WhisperPoc)";
                         if (result.ProviderReplied)
@@ -184,19 +184,18 @@ public class Program
                     await historyStore.SaveAsync();
                     Console.WriteLine($"\n[WHISPER-POC] Finalizat: {confirmed}/{pocTargets.Count} răspunsuri pozitive.");
 
-                    if (confirmed > 0)
-                    {
-                        Console.WriteLine("\n[RECON] Triaj după PoC WhisperPair...");
-                        var reconEngine = ReconEngine.LoadFromFile(Path.Combine(baseDir, "vulnerabilities.json"));
-                        var updatedTargets = reconEngine.BuildTargets(filteredDevices);
-                        ReconEngine.PrintTriageSummary(updatedTargets);
+                    // Rulează întotdeauna, nu doar la confirmare: altfel JSON-ul rămâne
+                    // cu rezultatul triajului de dinainte de sondare.
+                    Console.WriteLine("\n[RECON] Triaj după PoC WhisperPair...");
+                    var reconEngine = ReconEngine.LoadFromFile(Path.Combine(baseDir, "vulnerabilities.json"));
+                    var updatedTargets = reconEngine.BuildTargets(filteredDevices);
+                    ReconEngine.PrintTriageSummary(updatedTargets);
 
-                        string targetsPath = Path.Combine(baseDir, "recon_targets.json");
-                        var candidates = updatedTargets.Where(t => t.Hypotheses.Count > 0).ToList();
-                        string targetsJson = JsonSerializer.Serialize(candidates, new JsonSerializerOptions { WriteIndented = true });
-                        await File.WriteAllTextAsync(targetsPath, targetsJson);
-                        Console.WriteLine($"[RECON] Candidati actualizati salvati in: {targetsPath}");
-                    }
+                    string targetsPath = Path.Combine(baseDir, "recon_targets.json");
+                    var candidates = updatedTargets.Where(t => t.Hypotheses.Count > 0).ToList();
+                    string targetsJson = JsonSerializer.Serialize(candidates, new JsonSerializerOptions { WriteIndented = true });
+                    await File.WriteAllTextAsync(targetsPath, targetsJson);
+                    Console.WriteLine($"[RECON] Candidati actualizati salvati in: {targetsPath}");
                 }
             }
         }
