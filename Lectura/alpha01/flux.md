@@ -2230,151 +2230,67 @@ public static class NameHelper
 
 ## Testare aplicatie (OUTPUT)
 
-> **Output istoric, capturat înainte de modificările Qwen.** Transcriptul este păstrat verbatim pentru comparație și nu trebuie citit ca stare a codului actual. Modificările descrise în secțiunile 1–2 și în blocul de COD (validare argumente, retry pe enumerarea GATT, al doilea triaj, curățare `LE-`, flag de confirmare activă) nu au fost încă rulate pe Windows; outputul real pentru versiunea actuală se adaugă abia după testare. Notele de mai jos explică ce era valabil în sesiunea veche și ce s-a schimbat între timp.
-
 ```text
 D:\GoCrazy\Licenta\Lectura\alpha01>dotnet build
 Restore complete (0.6s)
-  alpha0.1 net10.0-windows10.0.19041.0 succeeded (2.4s) → bin\Debug\net10.0-windows10.0.19041.0\alpha0.1.dll
+  alpha0.1 net10.0-windows10.0.19041.0 succeeded (0.3s) → bin\Debug\net10.0-windows10.0.19041.0\alpha0.1.dll
 
-Build succeeded in 3.3s
+Build succeeded in 1.1s
 
-D:\GoCrazy\Licenta\Lectura\alpha01>dotnet run -- --help
-Utilizare:
-  dotnet run -- [optiuni]
-
-Optiuni disponibile:
-  --help, -h               Afiseaza acest mesaj de ajutor si iese.
-  --scan=<secunde>         Durata scanarii pasive BLE (implicit: 8 secunde).
-  --no-scan                Sare peste scanarea BLE (analizeaza doar istoricul din devices_db.json).
-  --connect[=<filtru>]     Ruleaza triajul pasiv (ReconEngine) si salveaza candidații in recon_targets.json.
-  --active-scan            Ruleaza sondarea activa GATT (enumera serviciile, citeste 0x180A si testeaza 0xFE2C) pe tintele conectabile.
-  --debug                  Afiseaza detalii suplimentare in timpul scanarii si filtrarii.
-
-Optiuni rezervate (parsate, dar inca nefolosite):
-  --fast, --no-prompt, --timeout=<sec>, --enum-timeout=<sec>
-
-Exemple:
-  dotnet run -- --help
-  dotnet run -- --scan=10 --debug
-  dotnet run -- --no-scan --connect=2CE2AD64
-  dotnet run -- --scan=6 --connect=2CE2AD64 --active-scan
-  dotnet run -- --no-scan --connect=D1D32CE2AD64 --active-scan
-
-D:\GoCrazy\Licenta\Lectura\alpha01>dotnet run -- --scan=20
+D:\GoCrazy\Licenta\Lectura\alpha01>dotnet run -- --scan=10 --debug
 [CONECTAT] Nu exista niciun dispozitiv Bluetooth conectat la laptop in acest moment.
 [LOOKUP] Bluetooth SIG incarcat: 4071 companii.
 [LOOKUP] OUI incarcat: 40765 prefixe.
-[DB] Istoric incarcat: 82 dispozitive.
 [INFO] Scanare pasivă BLE (WinRT). BR/EDR Inquiry nu este suportat nativ.
+[PASIV] (fara nume) (1CAF4A0EF819) | -71 dBm | Public
+[PASIV] (fara nume) (EBC76416B098) | -74 dBm | Random-Static
+[PASIV] (fara nume) (A457A0DA601D) | -86 dBm | Public
+[PASIV] (fara nume) (84C0EF472EB8) | -89 dBm | Public
+[PASIV] (fara nume) (C0238D60E55F) | -91 dBm | Public
+[PASIV] (fara nume) (4C57394A0193) | -93 dBm | Public
+[PASIV-SKIP] (fara nume) (77DEB1715380) | -99 dBm | Random-Resolvable(RPA)
 [DB] Salvat in D:\GoCrazy\Licenta\Lectura\alpha01\bin\Debug\net10.0-windows10.0.19041.0\devices_db.json
-[PASIV] Finalizat in 20141 ms | observate: 51, persistate: 12, rotative ignorate: 39.
-[REZULTAT] Dispozitive in sesiune: 12 (afisate/analizate: 12)
+[PASIV] Finalizat in 10154 ms | observate: 7, persistate: 6, rotative ignorate: 1.
+[REZULTAT] Dispozitive in sesiune: 6 (afisate/analizate: 6)
 
-D:\GoCrazy\Licenta\Lectura\alpha01>dotnet run -- --scan --active-scan --debug
+D:\GoCrazy\Licenta\Lectura\alpha01>dotnet run -- --no-scan --connect --debug
 [CONECTAT] Nu exista niciun dispozitiv Bluetooth conectat la laptop in acest moment.
 [LOOKUP] Bluetooth SIG incarcat: 4071 companii.
 [LOOKUP] OUI incarcat: 40765 prefixe.
-[DB] Istoric incarcat: 92 dispozitive.
-[INFO] Scanare pasivă BLE (WinRT). BR/EDR Inquiry nu este suportat nativ.
-  [DEBUG] Fast Pair Model ID detectat: 0x004000 pentru 7B444D6454E7
-[PASIV-SKIP] ANDREEA (79AEB1FAA9B4) | -60 dBm | Random-Resolvable(RPA)
-[PASIV-SKIP] (fara nume) (03A556070846) | -60 dBm | Random-NonResolvable
-[PASIV-SKIP] DESKTOP-IANIS (7BEF29304995) | -61 dBm | Random-Resolvable(RPA)
-[PASIV-SKIP] (fara nume) (2AA134157225) | -62 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (3C042F9EDF95) | -64 dBm | Random-NonResolvable
-[PASIV-SKIP] ALEX (6E3F906F7288) | -65 dBm | Random-Resolvable(RPA)
-[PASIV-SKIP] (fara nume) (3CAE7CB953DA) | -65 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (28773B8EAB09) | -79 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (098A82B73EE1) | -80 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (29E62B03E5CD) | -82 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (733A927EBFA1) | -84 dBm | Random-Resolvable(RPA)
-[PASIV-SKIP] (fara nume) (7CF8D76EC977) | -84 dBm | Random-Resolvable(RPA)
-[PASIV] (fara nume) (D1EC2F47287F) | -85 dBm | Random-Static
-[PASIV] (fara nume) (C5605E91800B) | -86 dBm | Random-Static
-[PASIV] (fara nume) (EC1D082502F2) | -86 dBm | Random-Static
-[PASIV-SKIP] (fara nume) (2D73C6F2AA9B) | -87 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (1888BD31C50E) | -89 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (1C5F5E27270B) | -91 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (4615857638F0) | -91 dBm | Random-Resolvable(RPA)
-[PASIV-SKIP] (fara nume) (7CDF6FDD7960) | -92 dBm | Random-Resolvable(RPA)
-[PASIV-SKIP] (fara nume) (2D9480B1A6F9) | -93 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (306A3BBD907C) | -93 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (2FF83904EF86) | -93 dBm | Random-NonResolvable
-[PASIV-SKIP] JOHNDOE (7AA4B6D5719D) | -93 dBm | Random-Resolvable(RPA)
-[PASIV-SKIP] (fara nume) (19AFF8355676) | -93 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (6CB4F8D5586C) | -93 dBm | Random-Resolvable(RPA)
-[PASIV-SKIP] (fara nume) (46629C78F4C6) | -93 dBm | Random-Resolvable(RPA)
-[PASIV-SKIP] (fara nume) (15EED4D9BBD9) | -93 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (3873CD654BEF) | -94 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (00DD2D7EA4C4) | -94 dBm | Random-NonResolvable
-[PASIV-SKIP] LE_WH-1000XM5 (7B444D6454E7) | -94 dBm | Random-Resolvable(RPA)
-[PASIV-SKIP] (fara nume) (07D693141AF8) | -95 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (553014F2ECA9) | -95 dBm | Random-Resolvable(RPA)
-[PASIV-SKIP] (fara nume) (788599487AED) | -96 dBm | Random-Resolvable(RPA)
+[DB] Istoric incarcat: 6 dispozitive.
 [DB] Salvat in D:\GoCrazy\Licenta\Lectura\alpha01\bin\Debug\net10.0-windows10.0.19041.0\devices_db.json
-[PASIV] Finalizat in 8141 ms | observate: 34, persistate: 3, rotative ignorate: 31.
-[REZULTAT] Dispozitive in sesiune: 3 (afisate/analizate: 3)
-
-[ACTIVE] Pornire sondare GATT...
-[INFO] ================================================
-[INFO] PENTRU REZULTATE CORECTE, ASIGURĂ-TE CĂ:
-[INFO]   1. Ținta BLE NU este conectată la laptop
-[INFO]   2. Ținta BLE NU este conectată la alt dispozitiv (telefon)
-[INFO]   3. Ținta este în mod discoverable/pairing (dacă e necesar)
-[INFO]   4. Ținta este în raza de acoperire (RSSI > -70 dBm ideal)
-[INFO] ================================================
-
-[ACTIVE] Nicio tinta conectabila gasita pentru sondare GATT.
-
-D:\GoCrazy\Licenta\Lectura\alpha01>dotnet run -- --scan --connect --active-scan --debug
-[CONECTAT] Nu exista niciun dispozitiv Bluetooth conectat la laptop in acest moment.
-[LOOKUP] Bluetooth SIG incarcat: 4071 companii.
-[LOOKUP] OUI incarcat: 40765 prefixe.
-[DB] Istoric incarcat: 94 dispozitive.
-[INFO] Scanare pasivă BLE (WinRT). BR/EDR Inquiry nu este suportat nativ.
-  [DEBUG] Fast Pair Model ID detectat: 0x004000 pentru 7B444D6454E7
-  [DEBUG] Fast Pair Model ID detectat: 0x004000 pentru 7B444D6454E7
-[PASIV-SKIP] ANDREEA (79AEB1FAA9B4) | -54 dBm | Random-Resolvable(RPA)
-[PASIV-SKIP] (fara nume) (03A556070846) | -54 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (2AA134157225) | -61 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (42E167FC2FF9) | -62 dBm | Random-Resolvable(RPA)
-[PASIV] (fara nume) (F8A42A9043AF) | -62 dBm | Random-Static
-[PASIV-SKIP] (fara nume) (3C042F9EDF95) | -63 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (28773B8EAB09) | -63 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (665F0CCCA7B1) | -67 dBm | Random-Resolvable(RPA)
-[PASIV-SKIP] (fara nume) (29E62B03E5CD) | -72 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (098A19BF7FE8) | -72 dBm | Random-NonResolvable
-[PASIV-SKIP] DESKTOP-IANIS (7BEF29304995) | -73 dBm | Random-Resolvable(RPA)
-[PASIV-SKIP] ALEX (6E3F906F7288) | -74 dBm | Random-Resolvable(RPA)
-[PASIV-SKIP] (fara nume) (098A82B73EE1) | -76 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (43192FEE4A54) | -77 dBm | Random-Resolvable(RPA)
-[PASIV-SKIP] (fara nume) (7CDF6FDD7960) | -84 dBm | Random-Resolvable(RPA)
-[PASIV-SKIP] (fara nume) (1888BD31C50E) | -85 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (733A927EBFA1) | -85 dBm | Random-Resolvable(RPA)
-[PASIV-SKIP] (fara nume) (2D73C6F2AA9B) | -86 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (765A4427EB6B) | -87 dBm | Random-Resolvable(RPA)
-[PASIV-SKIP] (fara nume) (00DD2D7EA4C4) | -88 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (4A959135122B) | -90 dBm | Random-Resolvable(RPA)
-[PASIV-SKIP] (fara nume) (1C5F5E27270B) | -90 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (3873CD654BEF) | -91 dBm | Random-NonResolvable
-[PASIV] Hue Play (D18D72B9D9E9) | -91 dBm | Random-Static
-[PASIV-SKIP] (fara nume) (19AFF8355676) | -93 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (4000002964EB) | -93 dBm | Random-Resolvable(RPA)
-[PASIV] Buds FE (D0ACF7BF38A6) | -94 dBm | Random-Static
-[PASIV-SKIP] (fara nume) (7B444D6454E7) | -94 dBm | Random-Resolvable(RPA)
-[PASIV-SKIP] (fara nume) (0E9B143256ED) | -95 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (15EED4D9BBD9) | -95 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (3B4FCF0C57A3) | -95 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (0DF20D35363E) | -96 dBm | Random-NonResolvable
-[PASIV-SKIP] (fara nume) (18AB2780917C) | -98 dBm | Random-NonResolvable
-[DB] Salvat in D:\GoCrazy\Licenta\Lectura\alpha01\bin\Debug\net10.0-windows10.0.19041.0\devices_db.json
-[PASIV] Finalizat in 8134 ms | observate: 33, persistate: 3, rotative ignorate: 30.
-[REZULTAT] Dispozitive in sesiune: 3 (afisate/analizate: 3)
+[PASIV] Finalizat in 88 ms | observate: 0, persistate: 0, rotative ignorate: 0.
+[REZULTAT] Dispozitive din istoric (--no-scan): 6 (afisate/analizate: 6)
 [RECON] Reguli incarcate: 9 din vulnerabilities.json
 
 =================================================================
- REZULTAT TRIAJ PASIV (RECON): 0 candidati din 3 dispozitive
+ REZULTAT TRIAJ PASIV (RECON): 0 candidati din 6 dispozitive
+=================================================================
+Niciun dispozitiv nu a declansat regulile din vulnerabilities.json.
+[RECON] Candidati salvati in: D:\GoCrazy\Licenta\Lectura\alpha01\bin\Debug\net10.0-windows10.0.19041.0\recon_targets.json
+
+D:\GoCrazy\Licenta\Lectura\alpha01>dotnet run -- --scan=10 --connect --active-scan --debug
+[CONECTAT] Nu exista niciun dispozitiv Bluetooth conectat la laptop in acest moment.
+[LOOKUP] Bluetooth SIG incarcat: 4071 companii.
+[LOOKUP] OUI incarcat: 40765 prefixe.
+[DB] Istoric incarcat: 6 dispozitive.
+[INFO] Scanare pasivă BLE (WinRT). BR/EDR Inquiry nu este suportat nativ.
+[PASIV] (fara nume) (EEC468D8D902) | -73 dBm | Random-Static
+[PASIV] (fara nume) (E6393017B5CA) | -77 dBm | Random-Static
+[PASIV] (fara nume) (1CAF4A0EF819) | -79 dBm | Public
+[PASIV] (fara nume) (F91D4274251E) | -84 dBm | Random-Static
+[PASIV] (fara nume) (A457A0DA601D) | -89 dBm | Public
+[PASIV] (fara nume) (84C0EF472EB8) | -90 dBm | Public
+[PASIV] (fara nume) (C0238D60E55F) | -90 dBm | Public
+[PASIV] (fara nume) (4C57394A0193) | -92 dBm | Public
+[PASIV] (fara nume) (543AD684961F) | -99 dBm | Public
+[DB] Salvat in D:\GoCrazy\Licenta\Lectura\alpha01\bin\Debug\net10.0-windows10.0.19041.0\devices_db.json
+[PASIV] Finalizat in 10128 ms | observate: 9, persistate: 9, rotative ignorate: 0.
+[REZULTAT] Dispozitive in sesiune: 9 (afisate/analizate: 9)
+[RECON] Reguli incarcate: 9 din vulnerabilities.json
+
+=================================================================
+ REZULTAT TRIAJ PASIV (RECON): 0 candidati din 9 dispozitive
 =================================================================
 Niciun dispozitiv nu a declansat regulile din vulnerabilities.json.
 [RECON] Candidati salvati in: D:\GoCrazy\Licenta\Lectura\alpha01\bin\Debug\net10.0-windows10.0.19041.0\recon_targets.json
@@ -2389,178 +2305,30 @@ Niciun dispozitiv nu a declansat regulile din vulnerabilities.json.
 [INFO] ================================================
 
 
-[ACTIVE] Sondare D18D72B9D9E9 (Hue Play)...
+[ACTIVE] Sondare A457A0DA601D ((fara nume))...
   Transport: BLE (advertising pasiv)
-  RSSI: -91 dBm | AddressKind: Random-Static
-  -> Tentativa conectare la D18D72B9D9E9 (Hue Play)...
-  -> Tip adresă: Random-Static, Timeout: 15s, Retry: 3
-  -> Încercarea 1/3...
-  -> Conectare reușită la încercarea 1.
-  -> Status conexiune: Connected
-  -> Serviciu GATT: 00001801-0000-1000-8000-00805f9b34fb
-  -> Serviciu GATT: 00001800-0000-1000-8000-00805f9b34fb
-  -> Nume GATT (0x2A00): Hue Play
-  -> Serviciu GATT: 0000180a-0000-1000-8000-00805f9b34fb
-  -> Serviciu GATT: 0000fe0f-0000-1000-8000-00805f9b34fb
-  -> Serviciu GATT: 932c32bd-0000-47a2-835a-a8d455b859dd
-  -> Serviciu GATT: b8843add-0000-4aa1-8794-c3f462030bda
-  -> Serviciu GATT: 9da2ddf1-0000-44d0-909c-3f3d3cb34a7b
-[DB] Salvat in D:\GoCrazy\Licenta\Lectura\alpha01\bin\Debug\net10.0-windows10.0.19041.0\devices_db.json
-
-[ACTIVE] Sondare GATT finalizata. Istoricul devices_db.json a fost actualizat.
-
-D:\GoCrazy\Licenta\Lectura\alpha01>dotnet run -- --scan --connect --active-scan
-[CONECTAT] Da, exista 1 dispozitiv(e) conectat(e) la laptop:
- - [BR/EDR] Philips TAT3509 (Bluetooth#Bluetooth38:d5:7a:be:fc:58-18:9c:2c:e2:ad:64)
-[LOOKUP] Bluetooth SIG incarcat: 4071 companii.
-[LOOKUP] OUI incarcat: 40765 prefixe.
-[DB] Istoric incarcat: 94 dispozitive.
-[INFO] Scanare pasivă BLE (WinRT). BR/EDR Inquiry nu este suportat nativ.
-[DB] Salvat in D:\GoCrazy\Licenta\Lectura\alpha01\bin\Debug\net10.0-windows10.0.19041.0\devices_db.json
-[PASIV] Finalizat in 8120 ms | observate: 30, persistate: 6, rotative ignorate: 24.
-[REZULTAT] Dispozitive in sesiune: 6 (afisate/analizate: 6)
-[RECON] Reguli incarcate: 9 din vulnerabilities.json
-
-=================================================================
- REZULTAT TRIAJ PASIV (RECON): 3 candidati din 6 dispozitive
-=================================================================
-[TARGET] LE-Philips TAT3509 (189C2C39063D) | BLE (advertising pasiv) | RSSI: -45 dBm
-   -> [Probabil] Unauthenticated GATT Exposure or Weak Pairing Protection (CWE-287 / CWE-306)
-      Semnale: GATT accesibil (Success) fara pairing/bonding
-      Pas activ: Enumerare caracteristici GATT cu proprietati Read/Write fara criptare sau downgrade Just Works.
-[TARGET] Hue Play (D18D72B9D9E9) | BLE (advertising pasiv) | RSSI: -91 dBm
-   -> [Probabil] Unauthenticated GATT Exposure or Weak Pairing Protection (CWE-287 / CWE-306)
-      Semnale: GATT accesibil (Success) fara pairing/bonding
-      Pas activ: Enumerare caracteristici GATT cu proprietati Read/Write fara criptare sau downgrade Just Works.
-[TARGET] (fara nume) (C4022CE2AD64) | BLE (advertising pasiv) | RSSI: -43 dBm
-   -> [Candidat] WhisperPair (Google Fast Pair Pairing-State Bypass) (CVE-2025-36911)
-      Semnale: Service UUID: 0000fe2c-0000-1000-8000-00805f9b34fb; Service UUID: FastPair_ModelID:0x054000; Google Fast Pair Model ID detectat: FastPair_ModelID:0x054000
-      Pas activ: Sondă activă GATT: Tentativă de citire a caracteristicilor din serviciul 0xFE2C fără ca dispozitivul să fie în mod de pairing. Succesul indică lipsa validării stării.
-=================================================================
-[RECON] Candidati salvati in: D:\GoCrazy\Licenta\Lectura\alpha01\bin\Debug\net10.0-windows10.0.19041.0\recon_targets.json
-
-[ACTIVE] Pornire sondare GATT...
-[INFO] ================================================
-[INFO] PENTRU REZULTATE CORECTE, ASIGURĂ-TE CĂ:
-[INFO]   1. Ținta BLE NU este conectată la laptop
-[INFO]   2. Ținta BLE NU este conectată la alt dispozitiv (telefon)
-[INFO]   3. Ținta este în mod discoverable/pairing (dacă e necesar)
-[INFO]   4. Ținta este în raza de acoperire (RSSI > -70 dBm ideal)
-[INFO] ================================================
-
-
-[ACTIVE] Sondare C4022CE2AD64 ()...
-  Transport: BLE (advertising pasiv)
-  RSSI: -43 dBm | AddressKind: Random-Static
-  -> Tentativa conectare la C4022CE2AD64 ()...
-  -> Tip adresă: Random-Static, Timeout: 15s, Retry: 3
-  -> Încercarea 1/3...
-  -> Conectare reușită la încercarea 1.
-  -> Status conexiune: Connected
-  -> Serviciu GATT: 00001800-0000-1000-8000-00805f9b34fb
-  -> Nume GATT (0x2A00): Philips TAT3509(BLE)
-  -> Serviciu GATT: 0000fe2c-0000-1000-8000-00805f9b34fb
-  -> [!] Serviciu Google Fast Pair (0xFE2C) detectat. Se testează accesul neautentificat...
-  -> [!] SUCCES: Citire neautentificată pe caracteristica fe2c1233-8366-4814-8eb0-01de32100bea
-
-[ACTIVE] Sondare 189C2C39063D (LE-Philips TAT3509)...
-  Transport: BLE (advertising pasiv)
-  RSSI: -45 dBm | AddressKind: Public
-  -> Tentativa conectare la 189C2C39063D (LE-Philips TAT3509)...
+  RSSI: -89 dBm | AddressKind: Public
+  -> Tentativa conectare la A457A0DA601D ((fara nume))...
   -> Tip adresă: Public, Timeout: 15s, Retry: 3
   -> Încercarea 1/3...
   -> Conectare reușită la încercarea 1.
-  -> Status conexiune: Connected
-  -> Serviciu GATT: 00001800-0000-1000-8000-00805f9b34fb
-  -> Nume GATT (0x2A00): LE-Philips TAT3509
-  -> Serviciu GATT: 0000ae00-0000-1000-8000-00805f9b34fb
-  -> Serviciu GATT: 80727376-7380-8372-6965-688072797869
-
-[ACTIVE] Sondare D18D72B9D9E9 (Hue Play)...
-  Transport: BLE (advertising pasiv)
-  RSSI: -91 dBm | AddressKind: Random-Static
-  -> Tentativa conectare la D18D72B9D9E9 (Hue Play)...
-  -> Tip adresă: Random-Static, Timeout: 15s, Retry: 3
-  -> Încercarea 1/3...
-  -> Conectare reușită la încercarea 1.
-  -> Status conexiune: Disconnected
-  -> Status conexiune: Disconnected
+  -> Încercare enumerare servicii 1/3...
+  -> Enumerare servicii eșuată: Unreachable
+  -> Încercare enumerare servicii 2/3...
+  -> Enumerare servicii eșuată: Unreachable
+  -> Încercare enumerare servicii 3/3...
+  -> Enumerare servicii eșuată: Unreachable
   -> Acces GATT esuat: Unreachable
 [DB] Salvat in D:\GoCrazy\Licenta\Lectura\alpha01\bin\Debug\net10.0-windows10.0.19041.0\devices_db.json
 
-[ACTIVE] Sondare GATT finalizata. Istoricul devices_db.json a fost actualizat.
+[ACTIVE] Sondare GATT finalizata (1 dispozitive sondate). Istoricul devices_db.json a fost actualizat.
 
-D:\GoCrazy\Licenta\Lectura\alpha01>dotnet run -- --no-scan --connect=C4022CE2AD64 --active-scan
-[CONECTAT] Da, exista 1 dispozitiv(e) conectat(e) la laptop:
- - [BR/EDR] Philips TAT3509 (Bluetooth#Bluetooth38:d5:7a:be:fc:58-18:9c:2c:e2:ad:64)
-[LOOKUP] Bluetooth SIG incarcat: 4071 companii.
-[LOOKUP] OUI incarcat: 40765 prefixe.
-[DB] Istoric incarcat: 96 dispozitive.
-[DB] Salvat in D:\GoCrazy\Licenta\Lectura\alpha01\bin\Debug\net10.0-windows10.0.19041.0\devices_db.json
-[PASIV] Finalizat in 88 ms | observate: 0, persistate: 0, rotative ignorate: 0.
-[REZULTAT] Dispozitive din istoric (--no-scan): 96 (afisate/analizate: 1)
+[RECON] Rulare triaj actualizat după sondarea activă...
 [RECON] Reguli incarcate: 9 din vulnerabilities.json
 
 =================================================================
- REZULTAT TRIAJ PASIV (RECON): 1 candidati din 1 dispozitive
+ REZULTAT TRIAJ PASIV (RECON): 0 candidati din 9 dispozitive
 =================================================================
-[TARGET] Philips TAT3509(BLE) (C4022CE2AD64) | BLE (advertising pasiv) | RSSI: -43 dBm
-   -> [Probabil] Unauthenticated GATT Exposure or Weak Pairing Protection (CWE-287 / CWE-306)
-      Semnale: GATT accesibil (Success) fara pairing/bonding
-      Pas activ: Enumerare caracteristici GATT cu proprietati Read/Write fara criptare sau downgrade Just Works.
-   -> [Candidat] WhisperPair (Google Fast Pair Pairing-State Bypass) (CVE-2025-36911)
-      Semnale: Service UUID: 0000fe2c-0000-1000-8000-00805f9b34fb; Service UUID: FastPair_ModelID:0x054000; Google Fast Pair Model ID detectat: FastPair_ModelID:0x054000
-      Pas activ: Sondă activă GATT: Tentativă de citire a caracteristicilor din serviciul 0xFE2C fără ca dispozitivul să fie în mod de pairing. Succesul indică lipsa validării stării.
-=================================================================
-[RECON] Candidati salvati in: D:\GoCrazy\Licenta\Lectura\alpha01\bin\Debug\net10.0-windows10.0.19041.0\recon_targets.json
-
-[ACTIVE] Pornire sondare GATT...
-[INFO] ================================================
-[INFO] PENTRU REZULTATE CORECTE, ASIGURĂ-TE CĂ:
-[INFO]   1. Ținta BLE NU este conectată la laptop
-[INFO]   2. Ținta BLE NU este conectată la alt dispozitiv (telefon)
-[INFO]   3. Ținta este în mod discoverable/pairing (dacă e necesar)
-[INFO]   4. Ținta este în raza de acoperire (RSSI > -70 dBm ideal)
-[INFO] ================================================
-
-
-[ACTIVE] Sondare C4022CE2AD64 (Philips TAT3509(BLE))...
-  Transport: BLE (advertising pasiv)
-  RSSI: -43 dBm | AddressKind: Random-Static
-  -> Tentativa conectare la C4022CE2AD64 (Philips TAT3509(BLE))...
-  -> Tip adresă: Random-Static, Timeout: 15s, Retry: 3
-  -> Încercarea 1/3...
-  -> Conectare reușită la încercarea 1.
-  -> Status conexiune: Connected
-  -> Serviciu GATT: 00001800-0000-1000-8000-00805f9b34fb
-  -> Nume GATT (0x2A00): Philips TAT3509(BLE)
-  -> Serviciu GATT: 0000fe2c-0000-1000-8000-00805f9b34fb
-  -> [!] Serviciu Google Fast Pair (0xFE2C) detectat. Se testează accesul neautentificat...
-  -> [!] SUCCES: Citire neautentificată pe caracteristica fe2c1233-8366-4814-8eb0-01de32100bea
-[DB] Salvat in D:\GoCrazy\Licenta\Lectura\alpha01\bin\Debug\net10.0-windows10.0.19041.0\devices_db.json
-
-[ACTIVE] Sondare GATT finalizata. Istoricul devices_db.json a fost actualizat. 
+Niciun dispozitiv nu a declansat regulile din vulnerabilities.json.
+[RECON] Candidati actualizati salvati in: D:\GoCrazy\Licenta\Lectura\alpha01\bin\Debug\net10.0-windows10.0.19041.0\recon_targets.json
 ```
-
-### Observații din output
-
-* Buildul și helpul erau corecte pe codul de pe `implementare`; `--target` nu mai apare, iar cele 4 opțiuni rezervate încă sunt afișate în help deși nu au efect.
-* `--scan=20` durează `20141 ms` → `--scan=<secunde>` funcționează exact. `--scan` simplu (runurile 4–6) durează ~8,1 s, dar **nu** era recunoscut de parser: se vedea doar defaultul. **[implementat]** `ScanOptions.Parse` returnează acum `ParseResult` cu erori pentru `--scan` fără valoare, `--scan=` invalid, `--timeout=`/`--enum-timeout=` invalide și opțiuni necunoscute; `Program` afișează erorile la `stderr`, help-ul și iese cu codul `1`.
-* `[DEBUG] Fast Pair Model ID detectat: 0x004000 pentru 7B444D6454E7` apare pe un dispozitiv `Random-Resolvable(RPA)` / `LE_WH-1000XM5` (Sony WH-1000XM5), la `-94 dBm`, care e **ignorat** ca adresă rotativă. Deci semnalul FastPair se poate atașa de o adresă care nu e persistată — încă un indiciu că extragerea din `0x16` nu e robustă.
-* Triajul depinde de ce a persistat scanarea: `--connect` cu 3 dispozitive → `0 candidați`; cu 6 → `3 candidați`; cu `--no-scan --connect=...` → `1 candidat` din 96 înregistrări. `recon_targets.json` se rescrie de fiecare dată când rulează triajul.
-* `Hue Play` (`D18D72B9D9E9`, Random-Static) e enumerat complet în runul 4 (`0x180A`, `0xFE0F`, servicii proprietare), dar în runul 6 dă `Connected` → `Disconnected` → `Disconnected` → `Unreachable` la `-91 dBm`. În outputul vechi, retry-ul acoperea doar conectarea, nu enumerarea GATT. **[implementat]** `GetGattServicesAsync` are acum propriul retry (3 încercări, pauză 2 s), iar al doilea triaj folosește `GattAccess` proaspăt după sondare.
-* Confirmare WhisperPair repetată pe `C4022CE2AD64` (Random-Static, sufix `2CE2AD64`, RSSI `-43 dBm`, `FastPair_ModelID:0x054000`): serviciul `0xFE2C` prezent și citire neautentificată reușită pe `fe2c1233-...` atât în scanarea cu triaj, cât și în `--no-scan`. Numele GATT e `Philips TAT3509(BLE)`.
-* `189C2C39063D` (Public) expune din nou `0x1800`, `0xae00` și serviciul proprietar, fără `0xFE2C`; în outputul vechi prefixul `LE-` persista în nume. **[implementat]** `NameHelper.CleanDeviceName` este aplicat la `[CONECTAT]`, la ingestia pasivă, la numele GATT `0x2A00` și la migrarea `devices_db.json`, deci `LE-` nu ar trebui să mai ajungă în raport.
-* `--no-scan` funcționează corect când e scris cu prefix: `88 ms`, `0 observate`, `96` din istoric. Diferența față de runul cu `no-scan` (fără `--`) e clară.
-* În outputul vechi, WhisperPair rămânea `Candidat` în ambele triajuri, în timp ce `WEAK-PAIRING-OR-OPEN-GATT` era `Probabil`. **[implementat]** În codul actual, primul triaj rămâne `Candidat` pe baza Model ID, dar după o sondare activă reușită pe dispozitiv neîmperecheat flagul `FastPairUnauthenticatedReadConfirmed` este setat, iar al doilea triaj ridică `WHISPERPAIR-GFPS` la `Probabil`. Comportamentul trebuie confirmat pe Windows.
-* Toate cele 4 sondări conectează din prima încercare; mesajele `Încercarea 2/3` / `Așteptare 3 secunde...` nu au fost exersate nici în această sesiune.
-
-### Îmbunătățiri de analizat
-
-1. **Prioritate mare, încă deschis:** repară/validează extragerea `FastPair_ModelID` (secțiuni `0x16`, offset, validare UUID) — acum produce valori și pe adrese RPA care nu aparțin țintei.
-2. ✅ **Implementat:** validare pentru argumente necunoscute și valori invalide; nu se mai cade silențios pe `--scan=8`.
-3. ✅ **Implementat:** triajul rulează și după sondarea activă, ca `recon_targets.json` să folosească `GattAccess` și flagul de confirmare proaspete.
-4. ✅ **Implementat:** retry separat pe `GetGattServicesAsync` (3 încercări, pauză 2 s).
-5. ✅ **Implementat:** logica de încredere pentru `FastPair_ModelID` este aliniată — rămâne semnal puternic de triaj, dar `Probabil` se acordă doar pe confirmare activă sau combinație de semnale.
-6. ✅ **Implementat:** `NameHelper.CleanDeviceName` este aplicat și la numele persistat din advertising, la numele GATT și la migrarea istoricului, nu doar la `[CONECTAT]`.
-7. **Încă deschis:** decide soarta celor 4 opțiuni rezervate (`--fast`, `--no-prompt`, `--timeout`, `--enum-timeout`): fie le consideri, fie le scoți din help.
