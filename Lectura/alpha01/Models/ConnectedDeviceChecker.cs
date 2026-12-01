@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Enumeration;
+using BluetoothAuditor.Utils;
 
 namespace BluetoothAuditor;
 
@@ -39,7 +40,7 @@ public static class ConnectedDeviceChecker
             {
                 if (!IsConnected(dev)) continue;
                 connected.Add(new ConnectedDeviceInfo(
-                    CleanDeviceName(dev.Name),
+                    NameHelper.CleanDeviceName(dev.Name),
                     dev.Id,
                     "Classic"));
             }
@@ -59,7 +60,7 @@ public static class ConnectedDeviceChecker
                 if (connected.Any(c => c.Id == dev.Id)) continue;
 
                 connected.Add(new ConnectedDeviceInfo(
-                    CleanDeviceName(dev.Name),
+                    NameHelper.CleanDeviceName(dev.Name),
                     dev.Id,
                     "BLE"));
             }
@@ -99,16 +100,5 @@ public static class ConnectedDeviceChecker
             if (bool.TryParse(value.ToString(), out bool parsed)) return parsed;
         }
         return true;
-    }
-
-    /// <summary>
-    /// Elimină prefixul "LE-" pe care Windows îl adaugă uneori la dispozitivele Dual-Mode.
-    /// </summary>
-    private static string CleanDeviceName(string name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return "(fara nume)";
-        if (name.StartsWith("LE-", StringComparison.OrdinalIgnoreCase))
-            return name[3..];
-        return name;
     }
 }

@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading.Tasks;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
+using BluetoothAuditor.Utils;
 
 namespace BluetoothAuditor;
 
@@ -14,7 +15,7 @@ public static class ActiveGattProber
     /// <summary>
     /// Sondează un dispozitiv BLE: enumeră serviciile GATT, citește Generic Access (0x1800)
     /// și Device Information Service (0x180A), și execută sonda neinvazivă pe serviciul Fast Pair (0xFE2C).
-    /// Include retry logic pentru a gestiona dispozitivele care răspund greu la prima conexiune.
+    /// Include retry logic atât pentru conectare cât și pentru enumerarea serviciilor.
     /// </summary>
     public static async Task ProbeAsync(BluetoothDeviceRecord record, int timeoutSeconds = 15, int maxRetries = 3)
     {
@@ -97,16 +98,48 @@ public static class ActiveGattProber
                 Console.WriteLine($"  -> Status conexiune: {bleDevice.ConnectionStatus}");
             };
 
-            var servicesResult = await bleDevice.GetGattServicesAsync(BluetoothCacheMode.Uncached);
-            record.Security.GattAccess = servicesResult.Status.ToString();
+            // ============================================================
+            // RETRY PENTRU ENUMERAREA SERVICIILOR
+            // Unele dispozitive răspund la conectare, dar enumerarea GATT eșuează
+            // la prima încercare (ex. ținte cu RSSI slab, precum Hue Play la -91 dBm).
+            // ============================================================
+            GattDeviceServicesResult? servicesResult = null;
 
-            if (servicesResult.Status != GattCommunicationStatus.Success)
+            for (int serviceAttempt = 1; serviceAttempt <= maxRetries; serviceAttempt++)
             {
-                Console.WriteLine($"  -> Acces GATT esuat: {servicesResult.Status}");
-                record.Security.AuditNotes.Add($"Enumerare servicii eșuată: {servicesResult.Status}");
+                try
+                {
+                    Console.WriteLine($"  -> Încercare enumerare servicii {serviceAttempt}/{maxRetries}...");
+                    servicesResult = await bleDevice.GetGattServicesAsync(BluetoothCacheMode.Uncached);
+
+                    if (servicesResult.Status == GattCommunicationStatus.Success)
+                    {
+                        Console.WriteLine($"  -> Enumerare servicii reușită la încercarea {serviceAttempt}.");
+                        break;
+                    }
+                    else
+                    {
+                        Console.WriteLine($"  -> Enumerare servicii eșuată: {servicesResult.Status}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"  -> Excepție la enumerare: {ex.Message}");
+                }
+
+                if (serviceAttempt < maxRetries)
+                    await Task.Delay(2000);
+            }
+
+            if (servicesResult == null || servicesResult.Status != GattCommunicationStatus.Success)
+            {
+                record.Security.GattAccess = servicesResult?.Status.ToString() ?? "Unreachable";
+                record.Security.AuditNotes.Add($"Enumerare servicii eșuată după {maxRetries} încercări");
+                Console.WriteLine($"  -> Acces GATT esuat: {record.Security.GattAccess}");
                 return;
             }
 
+            record.Security.GattAccess = servicesResult.Status.ToString();
             record.Security.ExposedServices.Clear();
 
             foreach (var service in servicesResult.Services)
@@ -151,6 +184,9 @@ public static class ActiveGattProber
         string? gattName = await ReadStringCharacteristicAsync(charsResult.Characteristics[0]);
         if (string.IsNullOrWhiteSpace(gattName))
             return;
+
+        // Curățare centralizată a prefixului "LE-"
+        gattName = NameHelper.CleanDeviceName(gattName);
 
         Console.WriteLine($"  -> Nume GATT (0x2A00): {gattName}");
         if (string.IsNullOrWhiteSpace(record.Name) ||
@@ -231,6 +267,9 @@ public static class ActiveGattProber
             record.Security.AuditNotes.Add(
                 $"CRITIC: Serviciu Fast Pair accesibil fără pairing pe caracteristica {successfulCharUuid}. " +
                 $"Dispozitivul este un candidat puternic pentru WhisperPair (CVE-2025-36911).");
+
+            // FLAG pentru ReconEngine: confirmare activă a vulnerabilității
+            record.Security.FastPairUnauthenticatedReadConfirmed = true;
         }
         else if (unauthenticatedReadSuccess && record.Security.IsPaired)
         {

@@ -91,6 +91,14 @@ public class PassiveSecurityInfo
     public string? GattAccess { get; set; }
     public List<string> ExposedServices { get; set; } = new();
     public List<string> AuditNotes { get; set; } = new();
+
+    /// <summary>
+    /// Flag setat de ActiveGattProber când sonda WhisperPair reușește:
+    /// citire neautentificată pe serviciul Fast Pair (0xFE2C) pe un dispozitiv neîmperecheat.
+    /// ReconEngine folosește acest flag pentru a ridica încrederea la Probabil în triajul
+    /// de după sondarea activă, fără a se baza pe Model ID (care s-a dovedit instabil).
+    /// </summary>
+    public bool FastPairUnauthenticatedReadConfirmed { get; set; }
 }
 
 public class BluetoothDeviceRecord

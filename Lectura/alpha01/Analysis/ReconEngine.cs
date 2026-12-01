@@ -312,12 +312,27 @@ if (fastPairModelId != null &&
             return null;
 
         TriageConfidence confidence;
+
+        // Logica standard de calcul al încrederii pe baza semnalelor
         if (firmwareConfirmed || (strongSignal && weakSignal))
             confidence = rule.ElevatedConfidence;
         else if (strongSignal)
             confidence = MaxConfidence(rule.DefaultConfidence, TriageConfidence.Candidat);
         else
             confidence = rule.DefaultConfidence;
+
+        // ============================================================
+        // RIDICARE ÎNCREDERE PE BAZA DOVEZII ACTIVE (nu pe Model ID)
+        // Pentru WhisperPair, dacă sonda activă a confirmat citire neautentificată
+        // pe 0xFE2C pe un dispozitiv neîmperecheat, ridicăm la Probabil.
+        // Model ID-ul rămâne semnal puternic pentru triaj, dar nu pentru confirmare,
+        // deoarece s-a dovedit instabil (valori diferite pe aceeași cască).
+        // ============================================================
+        if (rule.Id == "WHISPERPAIR-GFPS" &&
+            rec.Security?.FastPairUnauthenticatedReadConfirmed == true)
+        {
+            confidence = TriageConfidence.Probabil;
+        }
 
         return new VulnerabilityHypothesis
         {

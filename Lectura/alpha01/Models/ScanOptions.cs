@@ -1,10 +1,23 @@
 using System;
+using System.Collections.Generic;
 
 namespace BluetoothAuditor;
+
+/// <summary>
+/// Rezultatul parsării argumentelor CLI. Conține opțiunile parse și lista de erori.
+/// Dacă HasErrors este true, Main afișează help-ul și returnează cod de ieșire 1.
+/// </summary>
+public class ParseResult
+{
+    public ScanOptions Options { get; init; } = new();
+    public List<string> Errors { get; } = new();
+    public bool HasErrors => Errors.Count > 0;
+}
 
 public class ScanOptions
 {
     public int ScanSeconds { get; private set; } = 8;
+    public bool NoScan { get; private set; }
     public bool ActiveScan { get; private set; }
     public bool Connect { get; private set; }
     public string? ConnectFilter { get; private set; }
@@ -16,18 +29,43 @@ public class ScanOptions
     public TimeSpan EnumTimeout { get; private set; } = TimeSpan.FromSeconds(15);
     public string BaseDirectory { get; } = AppContext.BaseDirectory;
 
-    public static ScanOptions Parse(string[] args)
+    /// <summary>
+    /// Parsează argumentele CLI și returnează un ParseResult cu opțiuni și erori.
+    /// Nu apelează Environment.Exit - Main decide ce face cu erorile.
+    /// </summary>
+    public static ParseResult Parse(string[] args)
     {
-        var o = new ScanOptions();
+        var result = new ParseResult();
+        var o = result.Options;
+
         foreach (var raw in args ?? Array.Empty<string>())
         {
             string a = raw.Trim();
             string lower = a.ToLowerInvariant();
 
-            if (lower is "--help" or "-h" or "/?") o.ShowHelp = true;
-            else if (lower == "--no-scan") o.ScanSeconds = 0;
-            else if (lower.StartsWith("--scan=") && int.TryParse(a.AsSpan(7), out int s))
-                o.ScanSeconds = Math.Max(0, s);
+            if (lower is "--help" or "-h" or "/?")
+            {
+                o.ShowHelp = true;
+                return result;
+            }
+            else if (lower == "--no-scan")
+            {
+                o.NoScan = true;
+                o.ScanSeconds = 0;
+            }
+            else if (lower == "--scan")
+            {
+                // --scan fără valoare: eroare explicită, nu se ignoră silențios
+                result.Errors.Add("Opțiunea --scan necesită o valoare (ex: --scan=10).");
+            }
+            else if (lower.StartsWith("--scan="))
+            {
+                string value = a["--scan=".Length..];
+                if (int.TryParse(value, out int s) && s > 0)
+                    o.ScanSeconds = s;
+                else
+                    result.Errors.Add($"Valoare invalidă pentru --scan: '{value}'. Se așteaptă un număr întreg pozitiv.");
+            }
             else if (lower == "--active-scan") o.ActiveScan = true;
             else if (lower is "--connect")
             {
@@ -43,12 +81,29 @@ public class ScanOptions
             else if (lower == "--no-prompt") o.NoPrompt = true;
             else if (lower == "--fast") o.Fast = true;
             else if (lower == "--debug") o.Debug = true;
-            else if (lower.StartsWith("--timeout=") && int.TryParse(a.AsSpan(10), out int t) && t > 0)
-                o.DeviceTimeout = TimeSpan.FromSeconds(t);
-            else if (lower.StartsWith("--enum-timeout=") && int.TryParse(a.AsSpan(15), out int et) && et > 0)
-                o.EnumTimeout = TimeSpan.FromSeconds(et);
+            else if (lower.StartsWith("--timeout="))
+            {
+                string value = a["--timeout=".Length..];
+                if (int.TryParse(value, out int t) && t > 0)
+                    o.DeviceTimeout = TimeSpan.FromSeconds(t);
+                else
+                    result.Errors.Add($"Valoare invalidă pentru --timeout: '{value}'.");
+            }
+            else if (lower.StartsWith("--enum-timeout="))
+            {
+                string value = a["--enum-timeout=".Length..];
+                if (int.TryParse(value, out int et) && et > 0)
+                    o.EnumTimeout = TimeSpan.FromSeconds(et);
+                else
+                    result.Errors.Add($"Valoare invalidă pentru --enum-timeout: '{value}'.");
+            }
+            else if (lower.StartsWith("--"))
+            {
+                result.Errors.Add($"Opțiune necunoscută: '{a}'. Folosește --help pentru instrucțiuni.");
+            }
         }
-        return o;
+
+        return result;
     }
 
     /// <summary>True daca nu exista filtru sau daca MAC-ul / numele se potrivesc cu filtrul.</summary>
@@ -94,7 +149,7 @@ public class ScanOptions
           --help, -h               Afiseaza acest mesaj de ajutor si iese.
           --scan=<secunde>         Durata scanarii pasive BLE (implicit: 8 secunde).
           --no-scan                Sare peste scanarea BLE (analizeaza doar istoricul din devices_db.json).
-          --connect[=<filtru>]     Ruleaza triajul pasiv (ReconEngine) si salveaza candidații in recon_targets.json.
+          --connect[=<filtru>]     Ruleaza triajul pasiv (ReconEngine) si salveaza candidatii in recon_targets.json.
           --active-scan            Ruleaza sondarea activa GATT (enumera serviciile, citeste 0x180A si testeaza 0xFE2C) pe tintele conectabile.
           --debug                  Afiseaza detalii suplimentare in timpul scanarii si filtrarii.
 

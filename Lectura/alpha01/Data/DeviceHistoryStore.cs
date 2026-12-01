@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
+using BluetoothAuditor.Utils;
 
 namespace BluetoothAuditor;
 
@@ -52,6 +53,13 @@ public class DeviceHistoryStore
                         _records[kv.Key] = kv.Value;
                     }
                 }
+            }
+
+            // Migrare: curăță numele vechi cu prefix "LE-" din istoric.
+            foreach (var record in _records.Values)
+            {
+                if (!string.IsNullOrWhiteSpace(record.Name))
+                    record.Name = NameHelper.CleanDeviceName(record.Name);
             }
 
             Console.WriteLine($"[DB] Istoric incarcat: {_records.Count} dispozitive.");
@@ -125,7 +133,7 @@ public class DeviceHistoryStore
                 record = new BluetoothDeviceRecord
                 {
                     MacAddress = mac,
-                    Name = name ?? string.Empty,
+                    Name = NameHelper.CleanDeviceName(name),
                     Vendor = _lookupStore.ResolveMacVendor(obs.Address, isRandom, companies),
                     FirstSeen = DateTime.UtcNow,
                     LastScanMode = "Passive",
@@ -133,12 +141,12 @@ public class DeviceHistoryStore
                 };
                 _records[mac] = record;
             }
-            else if (string.IsNullOrWhiteSpace(record!.Name) && !string.IsNullOrWhiteSpace(name))
-            {
-                record.Name = name;
-            }
 
-            record!.Advertisement = snapshot;
+            // Curățare centralizată a prefixului "LE-" la ingestie.
+            // Dacă observația curentă nu are nume, păstrăm numele deja cunoscut.
+            record!.Name = NameHelper.CleanDeviceName(name ?? record.Name);
+
+            record.Advertisement = snapshot;
             record.Security.AuditNotes = BuildPassiveNotes(record);
             persisted++;
 

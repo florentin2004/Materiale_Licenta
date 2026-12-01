@@ -3,14 +3,14 @@
 ## 1. Etapele de execuție (Pipeline)
 
 1. **Verificare dispozitive conectate la gazdă (`ConnectedDeviceChecker`)**
-   - Interoghează Windows (`DeviceInformation`) cu `GetDeviceSelectorFromPairingState(true)` pentru Bluetooth Classic (BR/EDR) și BLE, filtrează după proprietatea `System.Devices.Aep.IsConnected`, elimină duplicatele Dual-Mode după `DeviceId` și curăță prefixul artefact `LE-` din nume.
+   - Interoghează Windows (`DeviceInformation`) cu `GetDeviceSelectorFromPairingState(true)` pentru Bluetooth Classic (BR/EDR) și BLE, filtrează după proprietatea `System.Devices.Aep.IsConnected`, elimină duplicatele Dual-Mode după `DeviceId` și curăță prefixul artefact `LE-` din nume prin `Utils/NameHelper.CleanDeviceName`.
    - *Exemplu observat (hardware personal de test):* `[Classic] Philips TAT3509` cu adresa publică `18:9C:2C:E2:AD:64`.
 
 2. **Încărcare baze de date & istoric (în paralel)**
    - `master_oui.txt` — baza IEEE/Wireshark (~40.765 / ~59.320 prefixe) pentru identificarea producătorului din adresele MAC publice.
    - `company_identifiers.yaml` — registrul oficial Bluetooth SIG (4.071 companii) pentru decodarea *Company ID*-urilor din pachetele BLE.
    - `vulnerabilities.json` — catalogul extern de reguli (9 reguli, incluzând `WHISPERPAIR-GFPS` / `CVE-2025-36911` cu suport pentru `FastPair_ModelID:` și keyword-ul `Philips`) folosit de motorul de triaj pasiv `ReconEngine`.
-   - `devices_db.json` — istoricul persistent al dispozitivelor observate anterior.
+   - `devices_db.json` — istoricul persistent al dispozitivelor observate anterior. La încărcare, numele vechi cu prefix `LE-` sunt migrate prin `NameHelper.CleanDeviceName`, iar ingestia pasivă aplică aceeași curățare înainte de salvare.
 
 3. **Detecție pasivă & filtrare (`BleAdvertisementScanner` / `PassiveDetectionService`)**
    - Ascultă pachetele BLE Advertising folosind `BluetoothLEAdvertisementWatcher` (fără a iniția conexiuni către dispozitivele țintă).
@@ -19,12 +19,14 @@
 
 4. **Triaj pasiv (`ReconEngine`) & export candidați (`recon_targets.json`)**
    - Evaluează dispozitivele selectate (toate din sesiune/istoric sau cele filtrate prin `--connect=<filtru>`) față de regulile din `vulnerabilities.json`.
-   - Recunoaște semnalul specific `FastPair_ModelID:` ca semnal puternic (`strongSignal = true`) și îl include în raport. Încrederea devine `Probabil` doar când există și un semnal slab corelat (`strongSignal && weakSignal`, ex. Company ID / vendor) sau firmware confirmat; altfel rămâne la nivelul `Candidat` din catalog. Afișează raportul în consolă și salvează candidații în `recon_targets.json`.
+   - Recunoaște semnalul specific `FastPair_ModelID:` ca semnal puternic (`strongSignal = true`) și îl include în raport, dar nu îl tratează drept confirmare. Încrederea devine `Probabil` când există și un semnal slab corelat (`strongSignal && weakSignal`, ex. Company ID / vendor) sau firmware confirmat; pentru regula `WHISPERPAIR-GFPS`, încrederea urcă la `Probabil` doar după confirmarea activă (`Security.FastPairUnauthenticatedReadConfirmed == true`). Altfel rămâne la nivelul `Candidat` din catalog. Afișează raportul în consolă și salvează candidații în `recon_targets.json`.
+   - Când rulează împreună cu `--active-scan`, `Program` execută un **al doilea triaj** după sondare, ca `recon_targets.json` să reflecte `GattAccess` și flagul de confirmare actualizate în aceeași sesiune.
 
 5. **Scanare activă / Sondare GATT (`--active-scan`) — integrată**
-   - Modulul `ActiveGattProber.ProbeAsync` deschide conexiuni BLE (`BluetoothLEDevice`), enumeră serviciile GATT, citește *Device Information Service (`0x180A`)* și *Generic Access (`0x1800`)* și, la detectarea serviciului **Google Fast Pair (`0xFE2C`)**, testează **citirea neautentificată** (`ReadValueAsync`) pe caracteristicile cu proprietatea `Read` fără a forța pairing/bonding sau scrieri distructive.
-   - Dacă citirea neautentificată reușește pe un dispozitiv neîmperecheat (`!record.Security.IsPaired`), adaugă o notă `CRITIC` în `record.Security.AuditNotes` (indicator de configurare slabă / posibilă susceptibilitate la **WhisperPair / CVE-2025-36911**); altfel adaugă o notă `INFO`.
-   - Sondarea rulează cu `timeoutSeconds: 15` și `maxRetries: 3` (pauză de 3 secunde între încercări) și afișează în consolă condițiile necesare rezultatelor corecte: ținta nu trebuie să fie conectată la laptop sau la telefon, trebuie să fie în rază (RSSI ideal > -70 dBm) și în mod discoverable dacă e cazul.
+   - Modulul `ActiveGattProber.ProbeAsync` deschide conexiuni BLE (`BluetoothLEDevice`), enumeră serviciile GATT (cu retry pe `GetGattServicesAsync`: max. 3 încercări, pauză de 2 secunde), citește *Device Information Service (`0x180A`)* și *Generic Access (`0x1800`)* și, la detectarea serviciului **Google Fast Pair (`0xFE2C`)**, testează **citirea neautentificată** (`ReadValueAsync`) pe caracteristicile cu proprietatea `Read`, fără a forța pairing/bonding sau scrieri distructive.
+   - Dacă citirea neautentificată reușește pe un dispozitiv neîmperecheat (`!record.Security.IsPaired`), adaugă o notă `CRITIC` în `record.Security.AuditNotes` (indicator de configurare slabă / posibilă susceptibilitate la **WhisperPair / CVE-2025-36911**) și setează `Security.FastPairUnauthenticatedReadConfirmed = true`; altfel adaugă o notă `INFO`.
+   - Sondarea rulează cu `timeoutSeconds: 15` și `maxRetries: 3` pentru conectare (pauză de 3 secunde între încercări); enumerarea serviciilor are propriul retry (3 încercări, pauză de 2 secunde), astfel încât `Unreachable` să nu mai apară imediat după o conectare reușită. În consolă sunt afișate condițiile necesare rezultatelor corecte: ținta nu trebuie să fie conectată la laptop sau la telefon, trebuie să fie în rază (RSSI ideal > -70 dBm) și în mod discoverable dacă e cazul.
+   - După sondare, `Program` salvează `devices_db.json` și, dacă `--connect` este activ, rulează al doilea triaj `ReconEngine` pe aceleași obiecte deja actualizate.
    - Atenție: această etapă **nu mai este pasivă** — deschide conexiune BLE către țintă.
 
 ---
@@ -32,12 +34,12 @@
 ## 2. Arhitectura aplicației — Ce face fiecare clasă
 
 ### Orchestrare și nivel de intrare
-* **`Program`** (`Program.cs`): Punctul de intrare al aplicației (`Main`). Parsează argumentele din linia de comandă (`--scan`, `--scan=N`, `--no-scan`, `--active-scan`, `--connect=<filtru>`), încarcă în paralel fișierele de referință și coordonează ordinea etapelor: verificare dispozitive conectate $\rightarrow$ scanare pasivă $\rightarrow$ filtrare $\rightarrow$ triaj `ReconEngine` $\rightarrow$ sondare activă opțională (`ActiveGattProber`, prin `--active-scan`) $\rightarrow$ salvare rezultate.
-* **`ConnectedDeviceChecker`**: Verifică ce dispozitive Bluetooth (Classic / BR/EDR și BLE) sunt deja conectate la laptop în momentul pornirii aplicației. Folosește selectoare separate pentru dispozitive împerecheate, citește `System.Devices.Aep.IsConnected`, elimină duplicatele Dual-Mode după același `DeviceId` și elimină prefixul `LE-` din numele afișat (`ConnectedDeviceInfo(Name, Id, Transport)`).
+* **`Program`** (`Program.cs`): Punctul de intrare al aplicației (`Main`, `Task<int>`). Parsează argumentele din linia de comandă prin `ScanOptions.Parse`, care returnează un `ParseResult` cu opțiuni și erori; argumentele invalide sunt afișate la `stderr`, urmate de help, iar procesul iese cu codul `1` (fără `Environment.Exit` în parser). Coordonează ordinea etapelor: verificare dispozitive conectate $\rightarrow$ scanare pasivă $\rightarrow$ filtrare $\rightarrow$ triaj `ReconEngine` $\rightarrow$ sondare activă opțională (`ActiveGattProber`, prin `--active-scan`) $\rightarrow$ salvare rezultate $\rightarrow$ al doilea triaj când `--connect` și `--active-scan` rulează împreună.
+* **`ConnectedDeviceChecker`**: Verifică ce dispozitive Bluetooth (Classic / BR/EDR și BLE) sunt deja conectate la laptop în momentul pornirii aplicației. Folosește selectoare separate pentru dispozitive împerecheate, citește `System.Devices.Aep.IsConnected`, elimină duplicatele Dual-Mode după același `DeviceId` și elimină prefixul `LE-` din numele afișat prin `NameHelper` (`ConnectedDeviceInfo(Name, Id, Transport)`).
 
 ### Achiziție de date și persistență
 * **`PassiveDetectionService`**: Motorul de scanare pasivă BLE. Pornește `BluetoothLEAdvertisementWatcher` pe durata configurată, interceptează pachetele *Advertising* și *Scan Response*, parsează secțiunile `0x16` (inclusiv `FastPair_ModelID:0xXXXXXX` pentru `0xFE2C`), filtrează adresele rotative temporare și actualizează înregistrările stabile în baza de date.
-* **`DeviceHistoryStore`**: Gestionează citirea și scrierea fișierului `devices_db.json`. Încarcă istoricul la pornire (`LoadAsync`), aplică observațiile pasive (`ApplyPassiveObservations`), salvează modificările în format JSON (`SaveAsync`) și generează notele pasive (`BuildPassiveNotes`). Înregistrările noi primesc `Security.Transport = BluetoothTransport.BleAdvertising`, iar cele vechi, fără câmpul `Transport`, sunt migrate la aceeași valoare la încărcare.
+* **`DeviceHistoryStore`**: Gestionează citirea și scrierea fișierului `devices_db.json`. Încarcă istoricul la pornire (`LoadAsync`), aplică observațiile pasive (`ApplyPassiveObservations`), salvează modificările în format JSON (`SaveAsync`) și generează notele pasive (`BuildPassiveNotes`). Înregistrările noi primesc `Security.Transport = BluetoothTransport.BleAdvertising`, iar cele vechi, fără câmpul `Transport`, sunt migrate la aceeași valoare la încărcare. Numele sunt curățate centralizat prin `NameHelper.CleanDeviceName` atât la ingestie, cât și la migrarea istoricului vechi (prefixul `LE-`).
 
 ### Utilitare de identificare și rezolvare
 * **`PassiveDetectionService.ClassifyAddress`**: Normalizează adresele MAC (12 caractere hexazecimale fără separatori) și determină tipul adresei BLE analizând biții primului octet:
@@ -45,18 +47,19 @@
   - `Random-Static` — adresă random fixă pe durata ciclului de alimentare (primii 2 biți sunt `11`, ex. `0xD1`);
   - `Random-Resolvable(RPA)` / `Random-NonResolvable` — adrese temporare rotative, ignorate la salvare dacă nu există deja în istoric.
 * **`PassiveLookupStore`**: Încarcă `master_oui.txt` și identifică producătorul hardware după prefixul OUI al adresei MAC; dacă adresa este de tip `Random-*`, returnează explicit `"N/A (adresa random - OUI nu se aplica)"` pentru a evita identificări false. De asemenea, încarcă `company_identifiers.yaml` și traduce *Company ID*-urile din pachetele BLE în numele oficial al companiei (ex. `0x00E0` $\rightarrow$ `Google`, `0x01DD` $\rightarrow$ `Koninklijke Philips N.V.`).
+* **`NameHelper`** (`Utils/NameHelper.cs`): Helper centralizat pentru normalizarea numelor. Elimină prefixul `LE-` adăugat de Windows pentru dispozitivele Dual-Mode și returnează `(fara nume)` pentru șiruri goale. Este folosit de `ConnectedDeviceChecker`, `DeviceHistoryStore` și `ActiveGattProber`, ca numele să fie consecvent în consolă, în `devices_db.json` și în raportul de triaj.
 
 ### Analiză de securitate (Triaj pasiv & Sondare activă)
-* **`ReconEngine`**: Motorul de analiză pasivă. Încarcă regulile din `vulnerabilities.json`, verifică dacă un dispozitiv expune semnale asociate unor CVE-uri cunoscute (UUID-uri de servicii, `FastPair_ModelID:`, Company ID-uri, tipare de nume sau versiuni) și generează lista de ținte candidate în `recon_targets.json`.
+* **`ReconEngine`**: Motorul de analiză pasivă. Încarcă regulile din `vulnerabilities.json`, verifică dacă un dispozitiv expune semnale asociate unor CVE-uri cunoscute (UUID-uri de servicii, `FastPair_ModelID:`, Company ID-uri, tipare de nume sau versiuni) și generează lista de ținte candidate în `recon_targets.json`. Model ID-ul rămâne semnal puternic pentru triaj, dar pentru `WHISPERPAIR-GFPS` încrederea urcă la `Probabil` doar când `Security.FastPairUnauthenticatedReadConfirmed` este `true` (dovadă activă), nu pe baza valorii Model ID.
   - **`VulnerabilityRule` / `RuleSignals`**: Modelele care descriu o regulă din `vulnerabilities.json` și condițiile ei de potrivire.
   - **`BluetoothTarget` / `VulnerabilityHypothesis`**: Modelele rezultatului de triaj pentru un dispozitiv și ipoteza de vulnerabilitate (ex. `CVE-2025-36911` / WhisperPair), incluzând încrederea și pașii activi necesari pentru confirmare.
-* **`ActiveGattProber`**: Modulul de sondare activă GATT (pentru `--active-scan`), responsabil de conectarea la țintele BLE conectabile, enumerarea serviciilor GATT, extragerea metadatelor hardware/firmware din *Device Information Service (`0x180A`)* și testarea citirii neautentificate pe caracteristicile `Read` din serviciul Google Fast Pair (`0xFE2C`).
+* **`ActiveGattProber`**: Modulul de sondare activă GATT (pentru `--active-scan`), responsabil de conectarea la țintele BLE conectabile (retry/timeout), enumerarea serviciilor GATT (retry separat pe `GetGattServicesAsync`), extragerea metadatelor hardware/firmware din *Device Information Service (`0x180A`)*, curățarea numelui GATT prin `NameHelper` și testarea citirii neautentificate pe caracteristicile `Read` din serviciul Google Fast Pair (`0xFE2C`). La succes pe un dispozitiv neîmperecheat setează flagul folosit de al doilea triaj.
 
 ### Modele de date (`BluetoothDeviceRecord` și sub-componentele sale)
 * **`BluetoothDeviceRecord`**: Entitatea centrală salvată în `devices_db.json`, care agregă identitatea de bază (`MacAddress`, `Name`, `Vendor`), metadatele de timp (`FirstSeen`, `LastConnected`, `ConnectionCount`, `LastScanMode`) și sub-obiectele de mai jos:
 * **`PassiveChipsetInfo`**: Date despre controller-ul Bluetooth / Link Manager Protocol (`LmpManufacturerId`, `LmpManufacturerName`, `LmpVersion`, `LmpSubversion`) și identificatorii PnP / Device ID (`DeviceIdSource`, `DeviceIdVendorId`, `DeviceIdVendorName`, `DeviceIdProductId`).
 * **`PassiveHardwareInfo`**: Identificatori hardware Windows (`HardwareIds`) și informații citite activ prin GATT DIS (`GattManufacturerName`, `HardwareRevision`, `FirmwareRevision`).
-* **`PassiveSecurityInfo`**: Postura de securitate și conectivitate. Câmpul tipizat `Transport` (`BluetoothTransport.Unknown` / `BleAdvertising` / `BleConnected` / `BrEdrClassic`) înlocuiește șirul liber anterior; `ConnectionType` este proprietatea derivată afișată în consolă și JSON. Restul câmpurilor: `IsPaired`, `ProtectionLevel`, `GattAccess`, `ExposedServices`, `AuditNotes`.
+* **`PassiveSecurityInfo`**: Postura de securitate și conectivitate. Câmpul tipizat `Transport` (`BluetoothTransport.Unknown` / `BleAdvertising` / `BleConnected` / `BrEdrClassic`) înlocuiește șirul liber anterior; `ConnectionType` este proprietatea derivată afișată în consolă și JSON. Restul câmpurilor: `IsPaired`, `ProtectionLevel`, `GattAccess`, `ExposedServices`, `AuditNotes` și `FastPairUnauthenticatedReadConfirmed` (setat de sonda activă, citit de `ReconEngine`).
 * **`PassiveAdvertisementSnapshot`**: Ultimul instantaneu recepționat în pachetele BLE Advertising (`LastAdvertised`, `LastRssi`, `AddressKind`, `Connectable`, `Companies`, `CompanyIds`, `ServiceUuids`).
 
 ---
@@ -65,14 +68,14 @@
 
 ```text
 Lectura/alpha01/
-├─ Program.cs                        # Main, orchestrația CLI (ScanOptions)
+├─ Program.cs                        # Main, orchestrația CLI + al doilea triaj după --active-scan
 ├─ alpha0.1.csproj                   # proiect .NET 10 windows10.0.19041.0 (WinRT)
 ├─ alpha0.1.slnx                     # soluția Visual Studio
 ├─ flux.md                           # documentul unic: arhitectură + cod + așteptări testare
 ├─ company_identifiers.yaml          # registry Bluetooth SIG (~4071 companii)
 ├─ master_oui.txt                    # prefixe OUI IEEE/Wireshark
 ├─ Models/
-│  ├─ ScanOptions.cs                 # parsare --help/--scan/--no-scan/--connect/--active-scan
+│  ├─ ScanOptions.cs                 # parsare validată --help/--scan/--no-scan/--connect/--active-scan
 │  ├─ BluetoothDeviceRecord.cs       # entitatea persistată + enum BluetoothTransport
 │  └─ ConnectedDeviceChecker.cs      # inventar dispozitive conectate (Classic vs BLE)
 ├─ PassiveDetection/
@@ -83,8 +86,10 @@ Lectura/alpha01/
 │  ├─ ReconEngine.cs                 # triaj pasiv pe reguli
 │  └─ vulnerabilities.json           # catalogul de reguli (CVE / CWE)
 ├─ Data/
-│  ├─ DeviceHistoryStore.cs          # citire/scriere devices_db.json
+│  ├─ DeviceHistoryStore.cs          # citire/scriere devices_db.json + migrare nume LE-
 │  └─ PassiveLookupStore.cs          # OUI + Bluetooth SIG
+├─ Utils/
+│  └─ NameHelper.cs                  # curățare centralizată a prefixului LE-
 ├─ bin/Debug/net10.0-windows10.0.19041.0/
 │  ├─ devices_db.json                # istoricul persistent (generat la rulare)
 │  └─ recon_targets.json             # candidații triajului (generat la rulare)
@@ -102,8 +107,10 @@ flowchart TD
     R[vulnerabilities.json] --> E
     E -->|candidați| F[recon_targets.json]
     F --> G{--active-scan?}
-    G -->|da| H[ActiveGattProber: 15s timeout, 3 retry]
-    H -->|GattAccess / AuditNotes| D
+    G -->|da| H[ActiveGattProber: conectare 3 retry + servicii 3 retry]
+    H -->|GattAccess / AuditNotes / FastPairConfirmed| D
+    H -->|--connect| J[ReconEngine: al doilea triaj]
+    J -->|candidați actualizați| F
     G -->|nu| I[Output consolă]
 ```
 
@@ -128,6 +135,7 @@ classDiagram
         +string GattAccess
         +List~string~ ExposedServices
         +List~string~ AuditNotes
+        +bool FastPairUnauthenticatedReadConfirmed
     }
     class PassiveAdvertisementSnapshot {
         +DateTime LastAdvertised
@@ -171,20 +179,20 @@ Această secțiune descrie **comportamentul așteptat**, nu un output real. Outp
 
 * **Classic (BR/EDR):** adresa publică `18:9C:2C:E2:AD:64`. Când căștile sunt deconectate de laptop, `ConnectedDeviceChecker` **nu** trebuie să le mai afișeze la `[CONECTAT]`. Dacă sunt reconnectate, linia trebuie etichetată `[BR/EDR] Philips TAT3509 (...)` — fără prefixul `LE-`.
 * **BLE:** adresa `Random-Static` `D1:D3:2C:E2:AD:64` rămâne detectabilă prin advertising atâta timp cât căștile emit pachete. În `devices_db.json` trebuie să apară cu `Security.Transport = BleAdvertising`, deci `ConnectionType = "BLE (advertising pasiv)"`, nu vechiul text liber `"BLE (doar advertising)"`.
-* **Dual-Mode:** același dispozitiv fizic nu trebuie duplicat. Windows poate raporta numele `LE-Philips TAT3509`; `CleanDeviceName` elimină prefixul, iar dedupul după `DeviceId` împiedică apariția a două intrări pentru aceeași legătură.
-* **Fast Pair:** în `ServiceUuids` trebuie să apară `0000fe2c-0000-1000-8000-00805f9b34fb` și un `FastPair_ModelID:0xXXXXXX` (cei 3 octeți little-endian din `0x16`). `ReconEngine` marchează semnalul ca puternic, dar levelul rămâne `Candidat` dacă nu există și un semnal slab corelat; `Probabil` cere `strongSignal && weakSignal` sau firmware confirmat. Valoarea Model ID poate diferi între sesiuni/adrese (`0x1D4000`, `0x804000`, `0x0E4000`, `0x024000` în teste) — de verificat. Valoarea exactă nu trebuie considerată identitate fixă a dispozitivului.
+* **Dual-Mode:** același dispozitiv fizic nu trebuie duplicat. Windows poate raporta numele `LE-Philips TAT3509`; `NameHelper.CleanDeviceName` elimină prefixul, iar dedupul după `DeviceId` împiedică apariția a două intrări pentru aceeași legătură.
+* **Fast Pair:** în `ServiceUuids` trebuie să apară `0000fe2c-0000-1000-8000-00805f9b34fb` și un `FastPair_ModelID:0xXXXXXX` (cei 3 octeți little-endian din `0x16`). `ReconEngine` marchează semnalul ca puternic, dar încrederea rămâne `Candidat` în triajul pasiv dacă nu există și un semnal slab corelat; `Probabil` cere `strongSignal && weakSignal`, firmware confirmat sau, pentru `WHISPERPAIR-GFPS`, confirmarea activă a citirii neautentificate pe `0xFE2C` (`FastPairUnauthenticatedReadConfirmed`). Valoarea Model ID poate diferi între sesiuni/adrese (`0x1D4000`, `0x804000`, `0x0E4000`, `0x024000` în teste) — de verificat. Valoarea exactă nu trebuie considerată identitate fixă a dispozitivului.
 
 ### La rularea `dotnet run -- --no-scan --connect=2CE2AD64 --active-scan`
 
 1. `[CONECTAT] Nu exista niciun dispozitiv Bluetooth conectat la laptop in acest moment.` — consecința directă a deconectării căștilor.
-2. Triajul pasiv poate încă raporta candidați `WhisperPair` din istoric (`Service UUID` / `FastPair_ModelID`), dar candidatul `WEAK-PAIRING-OR-OPEN-GATT` trebuie să dispară **după** ce o sondare activă a scris `GattAccess = Unreachable` în `devices_db.json`. Înainte de acea actualizare, valoarea veche `Success` poate rămâne în istoric — aceasta este limita ordinii curente `ReconEngine` → sondare activă.
-3. Sondarea activă trebuie să afișeze `Tentativa conectare la ...`, `Tip adresă: Random-Static, Timeout: 15s, Retry: 3`, apoi max. 3 încercări cu mesajul `Așteptare 3 secunde...`. Pentru un dispozitiv oprit/deconectat, rezultatul așteptat este `Acces GATT esuat: Unreachable (după 3 încercări)`. Observație: retry-ul acoperă doar conectarea, deci `Unreachable` poate apărea și după încercarea 1, când eșuează `GetGattServicesAsync` (confirmat în outputul de mai jos).
-4. Dacă scopul este confirmarea activă a WhisperPair, căștile trebuie puse în mod pairing/discoverable; atunci se așteaptă `-> [!] SUCCES: Citire neautentificata pe caracteristica fe2c...` și nota `CRITIC` în `AuditNotes` (doar când `IsPaired == false`).
+2. Primul triaj poate raporta candidați `WhisperPair` din istoric (`Service UUID` / `FastPair_ModelID`) și poate include `WEAK-PAIRING-OR-OPEN-GATT` pe baza unei valori vechi `GattAccess = Success`. După sondarea activă, `Program` salvează `GattAccess`/flagul în `devices_db.json` și rulează **al doilea triaj**, care folosește starea proaspătă: dacă `GattAccess` nu mai este `Success`, candidatul `WEAK-PAIRING-OR-OPEN-GATT` dispare; dacă `FastPairUnauthenticatedReadConfirmed` este `true`, `WHISPERPAIR-GFPS` urcă la `Probabil`. Ambele triajuri sunt afișate în consolă, iar `recon_targets.json` este rescris cu rezultatul final.
+3. Sondarea activă trebuie să afișeze `Tentativa conectare la ...`, `Tip adresă: Random-Static, Timeout: 15s, Retry: 3`, apoi max. 3 încercări cu mesajul `Așteptare 3 secunde...`. Pentru un dispozitiv oprit/deconectat, rezultatul așteptat este `Acces GATT esuat: Unreachable (după 3 încercări)`. După o conectare reușită, enumerarea serviciilor are propriul retry: `Încercare enumerare servicii 1/3...`, `2/3...`, `3/3...`, cu pauză de 2 secunde; dacă toate eșuează, `GattAccess` primește statusul final (ex. `Unreachable`, `ProtocolError`), iar nota din `AuditNotes` menționează cele 3 încercări. Outputul de mai jos este anterior acestei modificări.
+4. Dacă scopul este confirmarea activă a WhisperPair, căștile trebuie puse în mod pairing/discoverable; atunci se așteaptă `-> [!] SUCCES: Citire neautentificata pe caracteristica fe2c...`, nota `CRITIC` în `AuditNotes` (doar când `IsPaired == false`) și `FastPairUnauthenticatedReadConfirmed = true`, care permite celui de-al doilea triaj să afișeze `[Probabil] WhisperPair`.
 5. Linia `Transport: BLE (advertising pasiv)` trebuie afișată pentru fiecare țintă sondată. Înregistrările vechi din `devices_db.json` fără `Transport` sunt migrate la `BleAdvertising` la încărcare, deci nu trebuie să apară `Necunoscut` pentru ele.
 
 > Notă: `Unreachable` poate apărea și când dispozitivul este conectat la altă gazdă (telefon), nu numai când este oprit. Deconectarea de pe laptop elimină doar zgomotul din `[CONECTAT]`, nu și advertisingul BLE.
 
-> Stare după test: `[CONECTAT] Nu exista niciun dispozitiv...` s-a confirmat în majoritatea runurilor; `Unreachable` după conectare s-a confirmat pe ținte cu RSSI slab (`Hue Play`, `-91 dBm`); confirmarea activă WhisperPair a reapărut pe `C4022CE2AD64`, inclusiv cu `--no-scan`. WhisperPair a rămas `Candidat`, nu `Probabil`, exact conform logicii curente. Detalii în secțiunea de OUTPUT de mai jos.
+> Stare după test (înainte de modificările Qwen): `[CONECTAT] Nu exista niciun dispozitiv...` s-a confirmat în majoritatea runurilor; `Unreachable` după conectare s-a confirmat pe ținte cu RSSI slab (`Hue Play`, `-91 dBm`); confirmarea activă WhisperPair a reapărut pe `C4022CE2AD64`, inclusiv cu `--no-scan`. WhisperPair a rămas atunci `Candidat`, nu `Probabil`, pentru că triajul nu folosea încă flagul de confirmare activă. Detalii în secțiunea de OUTPUT de mai jos; comportamentul actual este descris în secțiunile de arhitectură și COD.
 
 ---
 
@@ -200,6 +208,7 @@ using System.Text;
 using System.Threading.Tasks;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Bluetooth.GenericAttributeProfile;
+using BluetoothAuditor.Utils;
 
 namespace BluetoothAuditor;
 
@@ -208,7 +217,7 @@ public static class ActiveGattProber
     /// <summary>
     /// Sondează un dispozitiv BLE: enumeră serviciile GATT, citește Generic Access (0x1800)
     /// și Device Information Service (0x180A), și execută sonda neinvazivă pe serviciul Fast Pair (0xFE2C).
-    /// Include retry logic pentru a gestiona dispozitivele care răspund greu la prima conexiune.
+    /// Include retry logic atât pentru conectare cât și pentru enumerarea serviciilor.
     /// </summary>
     public static async Task ProbeAsync(BluetoothDeviceRecord record, int timeoutSeconds = 15, int maxRetries = 3)
     {
@@ -291,16 +300,48 @@ public static class ActiveGattProber
                 Console.WriteLine($"  -> Status conexiune: {bleDevice.ConnectionStatus}");
             };
 
-            var servicesResult = await bleDevice.GetGattServicesAsync(BluetoothCacheMode.Uncached);
-            record.Security.GattAccess = servicesResult.Status.ToString();
+            // ============================================================
+            // RETRY PENTRU ENUMERAREA SERVICIILOR
+            // Unele dispozitive răspund la conectare, dar enumerarea GATT eșuează
+            // la prima încercare (ex. ținte cu RSSI slab, precum Hue Play la -91 dBm).
+            // ============================================================
+            GattDeviceServicesResult? servicesResult = null;
 
-            if (servicesResult.Status != GattCommunicationStatus.Success)
+            for (int serviceAttempt = 1; serviceAttempt <= maxRetries; serviceAttempt++)
             {
-                Console.WriteLine($"  -> Acces GATT esuat: {servicesResult.Status}");
-                record.Security.AuditNotes.Add($"Enumerare servicii eșuată: {servicesResult.Status}");
+                try
+                {
+                    Console.WriteLine($"  -> Încercare enumerare servicii {serviceAttempt}/{maxRetries}...");
+                    servicesResult = await bleDevice.GetGattServicesAsync(BluetoothCacheMode.Uncached);
+
+                    if (servicesResult.Status == GattCommunicationStatus.Success)
+                    {
+                        Console.WriteLine($"  -> Enumerare servicii reușită la încercarea {serviceAttempt}.");
+                        break;
+                    }
+                    else
+                    {
+                        Console.WriteLine($"  -> Enumerare servicii eșuată: {servicesResult.Status}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"  -> Excepție la enumerare: {ex.Message}");
+                }
+
+                if (serviceAttempt < maxRetries)
+                    await Task.Delay(2000);
+            }
+
+            if (servicesResult == null || servicesResult.Status != GattCommunicationStatus.Success)
+            {
+                record.Security.GattAccess = servicesResult?.Status.ToString() ?? "Unreachable";
+                record.Security.AuditNotes.Add($"Enumerare servicii eșuată după {maxRetries} încercări");
+                Console.WriteLine($"  -> Acces GATT esuat: {record.Security.GattAccess}");
                 return;
             }
 
+            record.Security.GattAccess = servicesResult.Status.ToString();
             record.Security.ExposedServices.Clear();
 
             foreach (var service in servicesResult.Services)
@@ -345,6 +386,9 @@ public static class ActiveGattProber
         string? gattName = await ReadStringCharacteristicAsync(charsResult.Characteristics[0]);
         if (string.IsNullOrWhiteSpace(gattName))
             return;
+
+        // Curățare centralizată a prefixului "LE-"
+        gattName = NameHelper.CleanDeviceName(gattName);
 
         Console.WriteLine($"  -> Nume GATT (0x2A00): {gattName}");
         if (string.IsNullOrWhiteSpace(record.Name) ||
@@ -425,6 +469,9 @@ public static class ActiveGattProber
             record.Security.AuditNotes.Add(
                 $"CRITIC: Serviciu Fast Pair accesibil fără pairing pe caracteristica {successfulCharUuid}. " +
                 $"Dispozitivul este un candidat puternic pentru WhisperPair (CVE-2025-36911).");
+
+            // FLAG pentru ReconEngine: confirmare activă a vulnerabilității
+            record.Security.FastPairUnauthenticatedReadConfirmed = true;
         }
         else if (unauthenticatedReadSuccess && record.Security.IsPaired)
         {
@@ -769,12 +816,27 @@ if (fastPairModelId != null &&
             return null;
 
         TriageConfidence confidence;
+
+        // Logica standard de calcul al încrederii pe baza semnalelor
         if (firmwareConfirmed || (strongSignal && weakSignal))
             confidence = rule.ElevatedConfidence;
         else if (strongSignal)
             confidence = MaxConfidence(rule.DefaultConfidence, TriageConfidence.Candidat);
         else
             confidence = rule.DefaultConfidence;
+
+        // ============================================================
+        // RIDICARE ÎNCREDERE PE BAZA DOVEZII ACTIVE (nu pe Model ID)
+        // Pentru WhisperPair, dacă sonda activă a confirmat citire neautentificată
+        // pe 0xFE2C pe un dispozitiv neîmperecheat, ridicăm la Probabil.
+        // Model ID-ul rămâne semnal puternic pentru triaj, dar nu pentru confirmare,
+        // deoarece s-a dovedit instabil (valori diferite pe aceeași cască).
+        // ============================================================
+        if (rule.Id == "WHISPERPAIR-GFPS" &&
+            rec.Security?.FastPairUnauthenticatedReadConfirmed == true)
+        {
+            confidence = TriageConfidence.Probabil;
+        }
 
         return new VulnerabilityHypothesis
         {
@@ -1032,6 +1094,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
+using BluetoothAuditor.Utils;
 
 namespace BluetoothAuditor;
 
@@ -1080,6 +1143,13 @@ public class DeviceHistoryStore
                         _records[kv.Key] = kv.Value;
                     }
                 }
+            }
+
+            // Migrare: curăță numele vechi cu prefix "LE-" din istoric.
+            foreach (var record in _records.Values)
+            {
+                if (!string.IsNullOrWhiteSpace(record.Name))
+                    record.Name = NameHelper.CleanDeviceName(record.Name);
             }
 
             Console.WriteLine($"[DB] Istoric incarcat: {_records.Count} dispozitive.");
@@ -1153,7 +1223,7 @@ public class DeviceHistoryStore
                 record = new BluetoothDeviceRecord
                 {
                     MacAddress = mac,
-                    Name = name ?? string.Empty,
+                    Name = NameHelper.CleanDeviceName(name),
                     Vendor = _lookupStore.ResolveMacVendor(obs.Address, isRandom, companies),
                     FirstSeen = DateTime.UtcNow,
                     LastScanMode = "Passive",
@@ -1161,12 +1231,12 @@ public class DeviceHistoryStore
                 };
                 _records[mac] = record;
             }
-            else if (string.IsNullOrWhiteSpace(record!.Name) && !string.IsNullOrWhiteSpace(name))
-            {
-                record.Name = name;
-            }
 
-            record!.Advertisement = snapshot;
+            // Curățare centralizată a prefixului "LE-" la ingestie.
+            // Dacă observația curentă nu are nume, păstrăm numele deja cunoscut.
+            record!.Name = NameHelper.CleanDeviceName(name ?? record.Name);
+
+            record.Advertisement = snapshot;
             record.Security.AuditNotes = BuildPassiveNotes(record);
             persisted++;
 
@@ -1464,6 +1534,14 @@ public class PassiveSecurityInfo
     public string? GattAccess { get; set; }
     public List<string> ExposedServices { get; set; } = new();
     public List<string> AuditNotes { get; set; } = new();
+
+    /// <summary>
+    /// Flag setat de ActiveGattProber când sonda WhisperPair reușește:
+    /// citire neautentificată pe serviciul Fast Pair (0xFE2C) pe un dispozitiv neîmperecheat.
+    /// ReconEngine folosește acest flag pentru a ridica încrederea la Probabil în triajul
+    /// de după sondarea activă, fără a se baza pe Model ID (care s-a dovedit instabil).
+    /// </summary>
+    public bool FastPairUnauthenticatedReadConfirmed { get; set; }
 }
 
 public class BluetoothDeviceRecord
@@ -1497,6 +1575,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Enumeration;
+using BluetoothAuditor.Utils;
 
 namespace BluetoothAuditor;
 
@@ -1531,7 +1610,7 @@ public static class ConnectedDeviceChecker
             {
                 if (!IsConnected(dev)) continue;
                 connected.Add(new ConnectedDeviceInfo(
-                    CleanDeviceName(dev.Name),
+                    NameHelper.CleanDeviceName(dev.Name),
                     dev.Id,
                     "Classic"));
             }
@@ -1551,7 +1630,7 @@ public static class ConnectedDeviceChecker
                 if (connected.Any(c => c.Id == dev.Id)) continue;
 
                 connected.Add(new ConnectedDeviceInfo(
-                    CleanDeviceName(dev.Name),
+                    NameHelper.CleanDeviceName(dev.Name),
                     dev.Id,
                     "BLE"));
             }
@@ -1592,29 +1671,31 @@ public static class ConnectedDeviceChecker
         }
         return true;
     }
-
-    /// <summary>
-    /// Elimină prefixul "LE-" pe care Windows îl adaugă uneori la dispozitivele Dual-Mode.
-    /// </summary>
-    private static string CleanDeviceName(string name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return "(fara nume)";
-        if (name.StartsWith("LE-", StringComparison.OrdinalIgnoreCase))
-            return name[3..];
-        return name;
-    }
 }
 ```
 
 "\alpha01\Models\ScanOptions.cs"
 ```csharp
 using System;
+using System.Collections.Generic;
 
 namespace BluetoothAuditor;
+
+/// <summary>
+/// Rezultatul parsării argumentelor CLI. Conține opțiunile parse și lista de erori.
+/// Dacă HasErrors este true, Main afișează help-ul și returnează cod de ieșire 1.
+/// </summary>
+public class ParseResult
+{
+    public ScanOptions Options { get; init; } = new();
+    public List<string> Errors { get; } = new();
+    public bool HasErrors => Errors.Count > 0;
+}
 
 public class ScanOptions
 {
     public int ScanSeconds { get; private set; } = 8;
+    public bool NoScan { get; private set; }
     public bool ActiveScan { get; private set; }
     public bool Connect { get; private set; }
     public string? ConnectFilter { get; private set; }
@@ -1626,18 +1707,43 @@ public class ScanOptions
     public TimeSpan EnumTimeout { get; private set; } = TimeSpan.FromSeconds(15);
     public string BaseDirectory { get; } = AppContext.BaseDirectory;
 
-    public static ScanOptions Parse(string[] args)
+    /// <summary>
+    /// Parsează argumentele CLI și returnează un ParseResult cu opțiuni și erori.
+    /// Nu apelează Environment.Exit - Main decide ce face cu erorile.
+    /// </summary>
+    public static ParseResult Parse(string[] args)
     {
-        var o = new ScanOptions();
+        var result = new ParseResult();
+        var o = result.Options;
+
         foreach (var raw in args ?? Array.Empty<string>())
         {
             string a = raw.Trim();
             string lower = a.ToLowerInvariant();
 
-            if (lower is "--help" or "-h" or "/?") o.ShowHelp = true;
-            else if (lower == "--no-scan") o.ScanSeconds = 0;
-            else if (lower.StartsWith("--scan=") && int.TryParse(a.AsSpan(7), out int s))
-                o.ScanSeconds = Math.Max(0, s);
+            if (lower is "--help" or "-h" or "/?")
+            {
+                o.ShowHelp = true;
+                return result;
+            }
+            else if (lower == "--no-scan")
+            {
+                o.NoScan = true;
+                o.ScanSeconds = 0;
+            }
+            else if (lower == "--scan")
+            {
+                // --scan fără valoare: eroare explicită, nu se ignoră silențios
+                result.Errors.Add("Opțiunea --scan necesită o valoare (ex: --scan=10).");
+            }
+            else if (lower.StartsWith("--scan="))
+            {
+                string value = a["--scan=".Length..];
+                if (int.TryParse(value, out int s) && s > 0)
+                    o.ScanSeconds = s;
+                else
+                    result.Errors.Add($"Valoare invalidă pentru --scan: '{value}'. Se așteaptă un număr întreg pozitiv.");
+            }
             else if (lower == "--active-scan") o.ActiveScan = true;
             else if (lower is "--connect")
             {
@@ -1653,12 +1759,29 @@ public class ScanOptions
             else if (lower == "--no-prompt") o.NoPrompt = true;
             else if (lower == "--fast") o.Fast = true;
             else if (lower == "--debug") o.Debug = true;
-            else if (lower.StartsWith("--timeout=") && int.TryParse(a.AsSpan(10), out int t) && t > 0)
-                o.DeviceTimeout = TimeSpan.FromSeconds(t);
-            else if (lower.StartsWith("--enum-timeout=") && int.TryParse(a.AsSpan(15), out int et) && et > 0)
-                o.EnumTimeout = TimeSpan.FromSeconds(et);
+            else if (lower.StartsWith("--timeout="))
+            {
+                string value = a["--timeout=".Length..];
+                if (int.TryParse(value, out int t) && t > 0)
+                    o.DeviceTimeout = TimeSpan.FromSeconds(t);
+                else
+                    result.Errors.Add($"Valoare invalidă pentru --timeout: '{value}'.");
+            }
+            else if (lower.StartsWith("--enum-timeout="))
+            {
+                string value = a["--enum-timeout=".Length..];
+                if (int.TryParse(value, out int et) && et > 0)
+                    o.EnumTimeout = TimeSpan.FromSeconds(et);
+                else
+                    result.Errors.Add($"Valoare invalidă pentru --enum-timeout: '{value}'.");
+            }
+            else if (lower.StartsWith("--"))
+            {
+                result.Errors.Add($"Opțiune necunoscută: '{a}'. Folosește --help pentru instrucțiuni.");
+            }
         }
-        return o;
+
+        return result;
     }
 
     /// <summary>True daca nu exista filtru sau daca MAC-ul / numele se potrivesc cu filtrul.</summary>
@@ -1704,7 +1827,7 @@ public class ScanOptions
           --help, -h               Afiseaza acest mesaj de ajutor si iese.
           --scan=<secunde>         Durata scanarii pasive BLE (implicit: 8 secunde).
           --no-scan                Sare peste scanarea BLE (analizeaza doar istoricul din devices_db.json).
-          --connect[=<filtru>]     Ruleaza triajul pasiv (ReconEngine) si salveaza candidații in recon_targets.json.
+          --connect[=<filtru>]     Ruleaza triajul pasiv (ReconEngine) si salveaza candidatii in recon_targets.json.
           --active-scan            Ruleaza sondarea activa GATT (enumera serviciile, citeste 0x180A si testeaza 0xFE2C) pe tintele conectabile.
           --debug                  Afiseaza detalii suplimentare in timpul scanarii si filtrarii.
 
@@ -1947,13 +2070,28 @@ namespace BluetoothAuditor;
 
 public class Program
 {
-    public static async Task Main(string[] args)
+    public static async Task<int> Main(string[] args)
     {
-        var opts = ScanOptions.Parse(args);
+        var parseResult = ScanOptions.Parse(args);
+        var opts = parseResult.Options;
+
+        // Gestionare erori de parsing: afișează help și returnează 1
+        if (parseResult.HasErrors)
+        {
+            Console.Error.WriteLine("[EROARE] Argumente invalide:");
+            foreach (var error in parseResult.Errors)
+            {
+                Console.Error.WriteLine($"  - {error}");
+            }
+            Console.Error.WriteLine();
+            ScanOptions.PrintHelp();
+            return 1;
+        }
+
         if (opts.ShowHelp)
         {
             ScanOptions.PrintHelp();
-            return;
+            return 0;
         }
 
         string baseDir = opts.BaseDirectory;
@@ -1978,7 +2116,7 @@ public class Program
         string scope = opts.ScanSeconds > 0 ? "in sesiune" : "din istoric (--no-scan)";
         Console.WriteLine($"[REZULTAT] Dispozitive {scope}: {detectedDevices.Count} (afisate/analizate: {filteredDevices.Count})");
 
-        // 3. Triaj pasiv (ReconEngine) doar cand se cere --connect
+        // 3. Triaj pasiv (ReconEngine) - PRIMUL TRIAJ
         if (opts.Connect)
         {
             var reconEngine = ReconEngine.LoadFromFile(Path.Combine(baseDir, "vulnerabilities.json"));
@@ -1992,49 +2130,107 @@ public class Program
             Console.WriteLine($"[RECON] Candidati salvati in: {targetsPath}");
         }
 
-// 4. Scanare activa GATT (--active-scan)
-if (opts.ActiveScan)
-{
-    Console.WriteLine("\n[ACTIVE] Pornire sondare GATT...");
-    Console.WriteLine("[INFO] ================================================");
-    Console.WriteLine("[INFO] PENTRU REZULTATE CORECTE, ASIGURĂ-TE CĂ:");
-    Console.WriteLine("[INFO]   1. Ținta BLE NU este conectată la laptop");
-    Console.WriteLine("[INFO]   2. Ținta BLE NU este conectată la alt dispozitiv (telefon)");
-    Console.WriteLine("[INFO]   3. Ținta este în mod discoverable/pairing (dacă e necesar)");
-    Console.WriteLine("[INFO]   4. Ținta este în raza de acoperire (RSSI > -70 dBm ideal)");
-    Console.WriteLine("[INFO] ================================================\n");
-
-    var activeCandidates = filteredDevices
-        .Where(d => d.Advertisement?.Connectable == true)
-        .ToList();
-
-    if (activeCandidates.Count == 0)
-    {
-        Console.WriteLine("[ACTIVE] Nicio tinta conectabila gasita pentru sondare GATT.");
-    }
-    else
-    {
-        foreach (var device in activeCandidates)
+        // 4. Scanare activa GATT (--active-scan)
+        if (opts.ActiveScan)
         {
-            Console.WriteLine($"\n[ACTIVE] Sondare {device.MacAddress} ({device.Name})...");
-            Console.WriteLine($"  Transport: {device.Security?.ConnectionType ?? "N/A"}");
-            Console.WriteLine($"  RSSI: {device.Advertisement?.LastRssi ?? 0} dBm | AddressKind: {device.Advertisement?.AddressKind}");
+            Console.WriteLine("\n[ACTIVE] Pornire sondare GATT...");
+            Console.WriteLine("[INFO] ================================================");
+            Console.WriteLine("[INFO] PENTRU REZULTATE CORECTE, ASIGURĂ-TE CĂ:");
+            Console.WriteLine("[INFO]   1. Ținta BLE NU este conectată la laptop");
+            Console.WriteLine("[INFO]   2. Ținta BLE NU este conectată la alt dispozitiv (telefon)");
+            Console.WriteLine("[INFO]   3. Ținta este în mod discoverable/pairing (dacă e necesar)");
+            Console.WriteLine("[INFO]   4. Ținta este în raza de acoperire (RSSI > -70 dBm ideal)");
+            Console.WriteLine("[INFO] ================================================\n");
 
-            await ActiveGattProber.ProbeAsync(device, timeoutSeconds: 15, maxRetries: 3);
-            device.LastScanMode = "Active";
+            var activeCandidates = filteredDevices
+                .Where(d => d.Advertisement?.Connectable == true)
+                .ToList();
+
+            if (activeCandidates.Count == 0)
+            {
+                Console.WriteLine("[ACTIVE] Nicio tinta conectabila gasita pentru sondare GATT.");
+            }
+            else
+            {
+                int probedCount = 0;
+                foreach (var device in activeCandidates)
+                {
+                    Console.WriteLine($"\n[ACTIVE] Sondare {device.MacAddress} ({device.Name})...");
+                    Console.WriteLine($"  Transport: {device.Security?.ConnectionType ?? "N/A"}");
+                    Console.WriteLine($"  RSSI: {device.Advertisement?.LastRssi ?? 0} dBm | AddressKind: {device.Advertisement?.AddressKind}");
+
+                    await ActiveGattProber.ProbeAsync(device, timeoutSeconds: 15, maxRetries: 3);
+                    device.LastScanMode = "Active";
+                    probedCount++;
+                }
+
+                await historyStore.SaveAsync();
+                Console.WriteLine($"\n[ACTIVE] Sondare GATT finalizata ({probedCount} dispozitive sondate). Istoricul devices_db.json a fost actualizat.");
+
+                // ============================================================
+                // AL DOILEA TRIAJ după sondarea activă
+                // Rulează doar când avem și --connect și --active-scan și am sondat cel puțin un dispozitiv
+                // ============================================================
+                if (opts.Connect && probedCount > 0)
+                {
+                    Console.WriteLine("\n[RECON] Rulare triaj actualizat după sondarea activă...");
+                    var reconEngine = ReconEngine.LoadFromFile(Path.Combine(baseDir, "vulnerabilities.json"));
+                    var updatedTargets = reconEngine.BuildTargets(filteredDevices);
+                    ReconEngine.PrintTriageSummary(updatedTargets);
+
+                    string targetsPath = Path.Combine(baseDir, "recon_targets.json");
+                    var candidates = updatedTargets.Where(t => t.Hypotheses.Count > 0).ToList();
+                    string targetsJson = JsonSerializer.Serialize(candidates, new JsonSerializerOptions { WriteIndented = true });
+                    await File.WriteAllTextAsync(targetsPath, targetsJson);
+                    Console.WriteLine($"[RECON] Candidati actualizati salvati in: {targetsPath}");
+                }
+            }
         }
 
-        await historyStore.SaveAsync();
-        Console.WriteLine("\n[ACTIVE] Sondare GATT finalizata. Istoricul devices_db.json a fost actualizat.");
+        return 0;
     }
 }
+```
+
+"\alpha01\Utils\NameHelper.cs"
+```csharp
+using System;
+
+namespace BluetoothAuditor.Utils;
+
+/// <summary>
+/// Helper centralizat pentru normalizarea numelor de dispozitive Bluetooth.
+/// Windows adaugă uneori prefixul "LE-" la dispozitivele Dual-Mode când le asociază
+/// capacități BLE, chiar dacă transportul principal este Classic. Acest prefix este
+/// un artefact al WinRT, nu face parte din numele real al dispozitivului.
+/// Centralizarea aici permite aplicarea unitară la:
+///   - ConnectedDeviceChecker (lista [CONECTAT])
+///   - DeviceHistoryStore (ingestie pasivă + încărcare DB vechi)
+///   - ActiveGattProber (numele citit din Generic Access 0x2A00)
+/// </summary>
+public static class NameHelper
+{
+    /// <summary>
+    /// Curăță numele dispozitivului de prefixe cunoscute adăugate de Windows.
+    /// Returnează "(fara nume)" pentru șiruri goale sau doar whitespace.
+    /// </summary>
+    public static string CleanDeviceName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return "(fara nume)";
+
+        // Elimină prefixul "LE-" pe care Windows îl adaugă la dispozitivele Dual-Mode
+        if (name.StartsWith("LE-", StringComparison.OrdinalIgnoreCase) && name.Length > 3)
+            return name[3..];
+
+        return name;
     }
 }
 ```
 
 ## Testare aplicatie (OUTPUT)
 
-> Sesiune curentă, rulare pe branchul `implementare` după merge. Transcriptul este păstrat verbatim. Înlocuiește sesiunile anterioare; notele de mai jos explică diferențele față de ele.
+> **Output istoric, capturat înainte de modificările Qwen.** Transcriptul este păstrat verbatim pentru comparație și nu trebuie citit ca stare a codului actual. Modificările descrise în secțiunile 1–2 și în blocul de COD (validare argumente, retry pe enumerarea GATT, al doilea triaj, curățare `LE-`, flag de confirmare activă) nu au fost încă rulate pe Windows; outputul real pentru versiunea actuală se adaugă abia după testare. Notele de mai jos explică ce era valabil în sesiunea veche și ce s-a schimbat între timp.
 
 ```text
 D:\GoCrazy\Licenta\Lectura\alpha01>dotnet build
@@ -2348,23 +2544,23 @@ D:\GoCrazy\Licenta\Lectura\alpha01>dotnet run -- --no-scan --connect=C4022CE2AD6
 
 ### Observații din output
 
-* Buildul și helpul sunt corecte pe codul de pe `implementare`; `--target` nu mai apare, iar cele 4 opțiuni rezervate încă sunt afișate în help deși nu au efect.
-* `--scan=20` durează `20141 ms` → `--scan=<secunde>` funcționează exact. `--scan` simplu (runurile 4–6) durează ~8,1 s, dar **nu** e recunoscut de parser: se vede doar defaultul. Validarea strictă a argumentelor rămâne de adăugat.
+* Buildul și helpul erau corecte pe codul de pe `implementare`; `--target` nu mai apare, iar cele 4 opțiuni rezervate încă sunt afișate în help deși nu au efect.
+* `--scan=20` durează `20141 ms` → `--scan=<secunde>` funcționează exact. `--scan` simplu (runurile 4–6) durează ~8,1 s, dar **nu** era recunoscut de parser: se vedea doar defaultul. **[implementat]** `ScanOptions.Parse` returnează acum `ParseResult` cu erori pentru `--scan` fără valoare, `--scan=` invalid, `--timeout=`/`--enum-timeout=` invalide și opțiuni necunoscute; `Program` afișează erorile la `stderr`, help-ul și iese cu codul `1`.
 * `[DEBUG] Fast Pair Model ID detectat: 0x004000 pentru 7B444D6454E7` apare pe un dispozitiv `Random-Resolvable(RPA)` / `LE_WH-1000XM5` (Sony WH-1000XM5), la `-94 dBm`, care e **ignorat** ca adresă rotativă. Deci semnalul FastPair se poate atașa de o adresă care nu e persistată — încă un indiciu că extragerea din `0x16` nu e robustă.
 * Triajul depinde de ce a persistat scanarea: `--connect` cu 3 dispozitive → `0 candidați`; cu 6 → `3 candidați`; cu `--no-scan --connect=...` → `1 candidat` din 96 înregistrări. `recon_targets.json` se rescrie de fiecare dată când rulează triajul.
-* `Hue Play` (`D18D72B9D9E9`, Random-Static) e enumerat complet în runul 4 (`0x180A`, `0xFE0F`, servicii proprietare), dar în runul 6 dă `Connected` → `Disconnected` → `Disconnected` → `Unreachable` la `-91 dBm`. Retry-ul acoperă conectarea, nu enumerarea GATT. În triaj apare `[Probabil] WEAK-PAIRING-OR-OPEN-GATT` pe baza `Success`-ului vechi.
+* `Hue Play` (`D18D72B9D9E9`, Random-Static) e enumerat complet în runul 4 (`0x180A`, `0xFE0F`, servicii proprietare), dar în runul 6 dă `Connected` → `Disconnected` → `Disconnected` → `Unreachable` la `-91 dBm`. În outputul vechi, retry-ul acoperea doar conectarea, nu enumerarea GATT. **[implementat]** `GetGattServicesAsync` are acum propriul retry (3 încercări, pauză 2 s), iar al doilea triaj folosește `GattAccess` proaspăt după sondare.
 * Confirmare WhisperPair repetată pe `C4022CE2AD64` (Random-Static, sufix `2CE2AD64`, RSSI `-43 dBm`, `FastPair_ModelID:0x054000`): serviciul `0xFE2C` prezent și citire neautentificată reușită pe `fe2c1233-...` atât în scanarea cu triaj, cât și în `--no-scan`. Numele GATT e `Philips TAT3509(BLE)`.
-* `189C2C39063D` (Public) expune din nou `0x1800`, `0xae00` și serviciul proprietar, fără `0xFE2C`; prefixul `LE-` persistă în nume.
+* `189C2C39063D` (Public) expune din nou `0x1800`, `0xae00` și serviciul proprietar, fără `0xFE2C`; în outputul vechi prefixul `LE-` persista în nume. **[implementat]** `NameHelper.CleanDeviceName` este aplicat la `[CONECTAT]`, la ingestia pasivă, la numele GATT `0x2A00` și la migrarea `devices_db.json`, deci `LE-` nu ar trebui să mai ajungă în raport.
 * `--no-scan` funcționează corect când e scris cu prefix: `88 ms`, `0 observate`, `96` din istoric. Diferența față de runul cu `no-scan` (fără `--`) e clară.
-* WhisperPair rămâne `Candidat` în ambele triajuri, în timp ce `WEAK-PAIRING-OR-OPEN-GATT` e `Probabil`. Comportamentul e consecvent cu `strongSignal && weakSignal`, nu cu comentariul din `ReconEngine`.
+* În outputul vechi, WhisperPair rămânea `Candidat` în ambele triajuri, în timp ce `WEAK-PAIRING-OR-OPEN-GATT` era `Probabil`. **[implementat]** În codul actual, primul triaj rămâne `Candidat` pe baza Model ID, dar după o sondare activă reușită pe dispozitiv neîmperecheat flagul `FastPairUnauthenticatedReadConfirmed` este setat, iar al doilea triaj ridică `WHISPERPAIR-GFPS` la `Probabil`. Comportamentul trebuie confirmat pe Windows.
 * Toate cele 4 sondări conectează din prima încercare; mesajele `Încercarea 2/3` / `Așteptare 3 secunde...` nu au fost exersate nici în această sesiune.
 
 ### Îmbunătățiri de analizat
 
-1. **Prioritate mare:** repară/validează extragerea `FastPair_ModelID` (secțiuni `0x16`, offset, validare UUID) — acum produce valori și pe adrese RPA care nu aparțin țintei.
-2. Adaugă validare pentru argumente necunoscute, ca să nu se cadă silențios pe `--scan=8`.
-3. Rulează triajul și după sondarea activă, ca `recon_targets.json` să folosească `GattAccess` proaspăt.
-4. Extinde retry/timeout-ul la `GetGattServicesAsync`.
-5. Alinează comentariul/logica de încredere pentru `FastPair_ModelID` la rezultatul observat (`Candidat`).
-6. Aplică `CleanDeviceName` și la numele persistat din advertising, nu doar la `[CONECTAT]`.
-7. Decide soarta celor 4 opțiuni rezervate (`--fast`, `--no-prompt`, `--timeout`, `--enum-timeout`): fie le consideri, fie le scoți din help.
+1. **Prioritate mare, încă deschis:** repară/validează extragerea `FastPair_ModelID` (secțiuni `0x16`, offset, validare UUID) — acum produce valori și pe adrese RPA care nu aparțin țintei.
+2. ✅ **Implementat:** validare pentru argumente necunoscute și valori invalide; nu se mai cade silențios pe `--scan=8`.
+3. ✅ **Implementat:** triajul rulează și după sondarea activă, ca `recon_targets.json` să folosească `GattAccess` și flagul de confirmare proaspete.
+4. ✅ **Implementat:** retry separat pe `GetGattServicesAsync` (3 încercări, pauză 2 s).
+5. ✅ **Implementat:** logica de încredere pentru `FastPair_ModelID` este aliniată — rămâne semnal puternic de triaj, dar `Probabil` se acordă doar pe confirmare activă sau combinație de semnale.
+6. ✅ **Implementat:** `NameHelper.CleanDeviceName` este aplicat și la numele persistat din advertising, la numele GATT și la migrarea istoricului, nu doar la `[CONECTAT]`.
+7. **Încă deschis:** decide soarta celor 4 opțiuni rezervate (`--fast`, `--no-prompt`, `--timeout`, `--enum-timeout`): fie le consideri, fie le scoți din help.
