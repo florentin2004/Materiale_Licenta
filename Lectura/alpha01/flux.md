@@ -3017,7 +3017,7 @@ public class Program
                     foreach (var target in pocTargets)
                     {
                         Console.WriteLine($"\n[WHISPER-POC] Țintă: {target.MacAddress} ({target.Name})");
-                        Console.WriteLine($"  Connectable(advertising): {target.Advertisement?.Connectable?.ToString() ?? "necunoscut"} "
+                        Console.WriteLine($"  Connectable(advertising): {target.Advertisement?.Connectable.ToString() ?? "necunoscut"} "
                                         + "- se încearcă oricum, conform paperului.");
 
                         WhisperPairResult result = await KeyBasedPairingProber.ExecuteAsync(
