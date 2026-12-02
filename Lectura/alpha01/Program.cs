@@ -179,7 +179,8 @@ public class Program
                                         + "- se încearcă oricum, conform paperului.");
 
                         WhisperPairResult result = await KeyBasedPairingProber.ExecuteAsync(
-                            target, timeoutSeconds: 15, maxRetries: 3, responseTimeoutSeconds: 12);
+                            target, timeoutSeconds: 15, maxRetries: 3, responseTimeoutSeconds: 12,
+                            modelId: opts.FastPairModelId, encryptedOnly: opts.WhisperEncryptedOnly);
 
                         target.LastScanMode = "Active(WhisperPoc)";
                         if (result.ProviderReplied)

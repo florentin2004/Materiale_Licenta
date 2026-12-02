@@ -20,6 +20,8 @@ public class ScanOptions
     public bool NoScan { get; private set; }
     public bool ActiveScan { get; private set; }
     public bool WhisperPoc { get; private set; }
+    public int? FastPairModelId { get; private set; }
+    public bool WhisperEncryptedOnly { get; private set; }
     public bool WhisperSelfTest { get; private set; }
     public bool ReportSelfTest { get; private set; }
     public bool Report { get; private set; }
@@ -86,6 +88,24 @@ public class ScanOptions
                 string value = a[(a.IndexOf('=') + 1)..].Trim();
                 if (!string.IsNullOrEmpty(value))
                     o.ConnectFilter = value;
+            }
+            else if (lower.StartsWith("--model-id="))
+            {
+                string value = a[(a.IndexOf('=') + 1)..].Trim();
+                bool parsed = value.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+                    ? int.TryParse(value[2..], System.Globalization.NumberStyles.HexNumber,
+                        System.Globalization.CultureInfo.InvariantCulture, out int mid)
+                    : int.TryParse(value, out mid);
+
+                if (parsed && mid > 0)
+                    o.FastPairModelId = mid;
+                else
+                    result.Errors.Add($"Valoare invalidă pentru --model-id: '{value}'. " +
+                                      "Se așteaptă un Model ID Fast Pair (decimal sau 0xHEX).");
+            }
+            else if (lower is "--whisper-encrypted-only")
+            {
+                o.WhisperEncryptedOnly = true;
             }
             else if (lower is "--connect")
             {
@@ -180,6 +200,8 @@ public class ScanOptions
           --connect[=<filtru>]     Ruleaza triajul pasiv (ReconEngine) si salveaza candidatii in recon_targets.json.
           --active-scan            Ruleaza sondarea activa GATT (enumera serviciile, citeste 0x180A si testeaza 0xFE2C) pe tintele conectabile.
           --whisper-poc[=<MAC>]    PoC WhisperPair (CVE-2025-36911): scrie Key-based Pairing si citeste raspunsul. DOAR pe dispozitive proprii; necesita filtru MAC.
+          --model-id=<id>          Seteaza manual Model ID-ul Fast Pair (decimal sau 0xHEX) pentru a incarca cheia Anti-Spoofing din catalog.
+          --whisper-encrypted-only Testeaza doar cererea conforma specificatiei (ECDH + AES), fara variantele RAW.
           --whisper-selftest       Ruleaza testele deterministe (builder/parser/AES) fara hardware Bluetooth.
           --report-selftest        Ruleaza testele deterministe pentru raportul JSON (stari/riscuri/serializare).
           --report[=<fisier>]      Genereaza raportul JSON final (implicit: raport.json) cu stari Pass/Fail/Info si riscuri.
