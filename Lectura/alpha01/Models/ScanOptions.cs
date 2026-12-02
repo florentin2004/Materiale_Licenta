@@ -21,6 +21,9 @@ public class ScanOptions
     public bool ActiveScan { get; private set; }
     public bool WhisperPoc { get; private set; }
     public bool WhisperSelfTest { get; private set; }
+    public bool ReportSelfTest { get; private set; }
+    public bool Report { get; private set; }
+    public string ReportPath { get; private set; } = "raport.json";
     public bool Connect { get; private set; }
     public string? ConnectFilter { get; private set; }
     public bool NoPrompt { get; private set; }
@@ -70,6 +73,7 @@ public class ScanOptions
             }
             else if (lower == "--active-scan") o.ActiveScan = true;
             else if (lower == "--whisper-selftest") o.WhisperSelfTest = true;
+            else if (lower == "--report-selftest") o.ReportSelfTest = true;
             else if (lower == "--whisper-poc")
             {
                 o.WhisperPoc = true;
@@ -97,6 +101,14 @@ public class ScanOptions
             else if (lower == "--no-prompt") o.NoPrompt = true;
             else if (lower == "--fast") o.Fast = true;
             else if (lower == "--debug") o.Debug = true;
+            else if (lower == "--report") o.Report = true;
+            else if (lower.StartsWith("--report="))
+            {
+                o.Report = true;
+                string value = a[(a.IndexOf('=') + 1)..].Trim();
+                if (!string.IsNullOrEmpty(value))
+                    o.ReportPath = value;
+            }
             else if (lower.StartsWith("--timeout="))
             {
                 string value = a["--timeout=".Length..];
@@ -169,6 +181,8 @@ public class ScanOptions
           --active-scan            Ruleaza sondarea activa GATT (enumera serviciile, citeste 0x180A si testeaza 0xFE2C) pe tintele conectabile.
           --whisper-poc[=<MAC>]    PoC WhisperPair (CVE-2025-36911): scrie Key-based Pairing si citeste raspunsul. DOAR pe dispozitive proprii; necesita filtru MAC.
           --whisper-selftest       Ruleaza testele deterministe (builder/parser/AES) fara hardware Bluetooth.
+          --report-selftest        Ruleaza testele deterministe pentru raportul JSON (stari/riscuri/serializare).
+          --report[=<fisier>]      Genereaza raportul JSON final (implicit: raport.json) cu stari Pass/Fail/Info si riscuri.
           --debug                  Afiseaza detalii suplimentare in timpul scanarii si filtrarii.
 
         Optiuni rezervate (parsate, dar inca nefolosite):
@@ -182,6 +196,7 @@ public class ScanOptions
           dotnet run -- --no-scan --connect=D1D32CE2AD64 --active-scan
           dotnet run -- --whisper-selftest
           dotnet run -- --scan=10 --whisper-poc=C4022CE2AD64
+          dotnet run -- --scan=8 --connect=2CE2AD64 --report=raport.json
         """);
     }
 }

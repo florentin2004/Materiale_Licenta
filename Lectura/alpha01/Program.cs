@@ -43,6 +43,17 @@ public class Program
             return failed == 0 ? 0 : 1;
         }
 
+        if (opts.ReportSelfTest)
+        {
+            Console.WriteLine("[REPORT] Teste deterministe (fără hardware Bluetooth):");
+            var reportResults = ReportSelfTest.Run();
+            foreach (string line in reportResults)
+                Console.WriteLine($"  {line}");
+            int reportFailed = reportResults.Count(l => l.StartsWith("FAIL", StringComparison.Ordinal));
+            Console.WriteLine($"[REPORT] {reportResults.Count - reportFailed}/{reportResults.Count} teste trecute.");
+            return reportFailed == 0 ? 0 : 1;
+        }
+
         string baseDir = opts.BaseDirectory;
 
         // 1. Verificare dispozitive conectate la laptop -> doar in consola, fara salvare in JSON
@@ -198,6 +209,28 @@ public class Program
                     Console.WriteLine($"[RECON] Candidati actualizati salvati in: {targetsPath}");
                 }
             }
+        }
+
+        // 6. Raport JSON final (SRS-04) - opt-in, doar serializează datele colectate
+        if (opts.Report)
+        {
+            Console.WriteLine("\n[REPORT] Generare raport JSON...");
+            var reportRecon = ReconEngine.LoadFromFile(Path.Combine(baseDir, "vulnerabilities.json"));
+            var reportRecords = string.IsNullOrWhiteSpace(opts.ConnectFilter)
+                ? detectedDevices
+                : filteredDevices;
+
+            var report = ReportEngine.Build(reportRecords, reportRecon, opts);
+            string reportPath = Path.IsPathRooted(opts.ReportPath)
+                ? opts.ReportPath
+                : Path.Combine(baseDir, opts.ReportPath);
+
+            await ReportEngine.SaveAsync(report, reportPath);
+
+            Console.WriteLine($"[REPORT] Dispozitive: {report.Summary.Devices} | " +
+                              $"Pass: {report.Summary.Pass} | Fail: {report.Summary.Fail} | " +
+                              $"Info: {report.Summary.Info} | Riscuri confirmate: {report.Summary.ConfirmedRisks}");
+            Console.WriteLine($"[REPORT] Raport salvat in: {reportPath}");
         }
 
         return 0;
