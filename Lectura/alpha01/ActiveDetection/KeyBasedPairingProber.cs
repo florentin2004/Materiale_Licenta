@@ -370,7 +370,14 @@ public static class KeyBasedPairingProber
                     return result;
                 }
 
-                var strategies = new List<WhisperPairStrategy>
+                var strategies = new List<WhisperPairStrategy>();
+                // Cererea conformă specificației are prioritate: dacă dispozitivul o
+                // acceptă, nu mai pierdem timp cu variantele RAW, care oricum sunt ignorate
+                // de un provider care validează criptarea.
+                if (providerPublicKey != null)
+                    strategies.Add(WhisperPairStrategy.EncryptedSpec);
+
+                strategies.AddRange(new[]
                 {
                     WhisperPairStrategy.RawKbp,
                     WhisperPairStrategy.Retroactive,
@@ -378,9 +385,7 @@ public static class KeyBasedPairingProber
                     WhisperPairStrategy.NoFlags,
                     WhisperPairStrategy.InitiateBondingOnly,
                     WhisperPairStrategy.RawWithSeeker
-                };
-                if (providerPublicKey != null)
-                    strategies.Add(WhisperPairStrategy.EncryptedSpec);
+                });
 
                 foreach (var strategy in strategies)
                 {

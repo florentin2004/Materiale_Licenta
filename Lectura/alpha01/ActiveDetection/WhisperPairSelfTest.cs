@@ -119,10 +119,15 @@ public static class WhisperPairSelfTest
         if (File.Exists(catalogPath))
         {
             var catalog = FastPairCatalog.Load(catalogPath);
-            Check(results, "catalog.count", catalog.Count == 25);
+            Check(results, "catalog.count", catalog.Count == 26);
             var beats = FastPairCatalog.Find(catalog, 6980580);
             Check(results, "catalog.beats.key",
                 beats != null && beats.PublicKeyHex.Equals(providerPub, StringComparison.OrdinalIgnoreCase));
+            var tat3509 = FastPairCatalog.Find(catalog, 11125027);
+            Check(results, "catalog.tat3509.key",
+                tat3509 != null && tat3509.PublicKeyHex.Equals(
+                    "a440c52b533eada8cdc6bb5e2caacc85e4053e254af0fb131e17d26530262ef9d3bd3a3ba8bad9a131eed6c57c616a8887bddf605730ed915508e711222904a1",
+                    StringComparison.OrdinalIgnoreCase));
         }
         else
         {

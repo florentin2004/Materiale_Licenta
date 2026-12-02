@@ -1,6 +1,6 @@
 {
   "source": "WhisperPair testing harness (KU Leuven-COSIC), artefact CC-BY-4.0; https://github.com/KULeuven-COSIC/WhisperPair",
-  "note": "Chei publice Anti-Spoofing Fast Pair, din cache-ul oficial device-info.json (25 de modele testate).",
+  "note": "Chei publice Anti-Spoofing Fast Pair: 25 de modele din cache-ul oficial device-info.json + Philips TAT3509 (11125027), obținut live prin GetObservedDevice.",
   "models": [
     {
       "modelId": 1917389,
@@ -272,6 +272,15 @@
       "deviceType": "HEADPHONES",
       "features": [],
       "publicKey": "11cf14a4d09a2ce23c8774f14ff809fe6b11fae39422363d840240e7e182fdcb20fe673bdd8b971bea711c9be8170d655d62f5b975350f6a7438ffe6ff0fec7a"
+    },
+    {
+      "modelId": 11125027,
+      "modelIdHex": "0xA9C123",
+      "name": "Philips TAT3509",
+      "vendor": "TPV Technology Limited",
+      "deviceType": "TRUE_WIRELESS_HEADPHONES",
+      "features": [],
+      "publicKey": "a440c52b533eada8cdc6bb5e2caacc85e4053e254af0fb131e17d26530262ef9d3bd3a3ba8bad9a131eed6c57c616a8887bddf605730ed915508e711222904a1"
     }
   ]
 }
