@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 
 namespace BluetoothAuditor;
@@ -75,6 +77,57 @@ public static class WhisperPairSelfTest
         byte[] expectedKey = SHA256.HashData(x).AsSpan(0, 16).ToArray();
         Check(results, "crypto.session.key",
             Convert.ToHexString(FastPairCrypto.DeriveSessionKeyFromX(x)) == Convert.ToHexString(expectedKey));
+
+        // --- Protocol criptat complet (vector generat independent, Python cryptography) ---
+        // Cheia publică Anti-Spoofing a Beats Solo Buds (Apple), Model ID 6980580,
+        // din cache-ul oficial al harness-ului KU Leuven.
+        const string providerPub =
+            "E8669D357CEA10BCDAC4A5323BAB90D8C2202D0A6A15DDC7E6FF395508F87602DF42E58EC77548CB341D3A2293D78A2C69A5E8A906439576F86E3A2E2C20B910";
+        const string ephPriv =
+            "C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A622B120F6721";
+        const string ephPub =
+            "60FED4BA255A9D31C961EB74C6356D68C049B8923B61FA6CE669622E60F29FB67903FE1008B8BC99A41AE9E95628BC64F2F1B20C2D7E9F5177A3C294D4462299";
+        const string expectedAesKey = "509438B510D65F23A13E4F3BE69DBE1B";
+        const string expectedCipher = "5A22256A826452A685DEFE44A1038B0B";
+        const string expectedResponseCipher = "20B3173414F724E82A3B057B1276D4E6";
+
+        var ephemeral = FastPairEncryptedPairing.CreateEphemeralKeyPair(
+            Convert.FromHexString(ephPriv), Convert.FromHexString(ephPub));
+        byte[] aesKey = FastPairEncryptedPairing.DeriveSessionKey(
+            ephemeral, Convert.FromHexString(providerPub));
+
+        Check(results, "ecdh.session.key",
+            Convert.ToHexString(aesKey) == expectedAesKey);
+
+        var encrypted = FastPairEncryptedPairing.BuildRequest(
+            "C4:02:2C:E2:AD:64", Convert.FromHexString(providerPub),
+            ephemeral, Convert.FromHexString("0001020304050607"));
+
+        Check(results, "ecdh.payload.length", encrypted.Payload.Length == 80);
+        Check(results, "ecdh.payload.ciphertext",
+            Convert.ToHexString(encrypted.Payload, 0, 16) == expectedCipher);
+        Check(results, "ecdh.payload.publickey",
+            Convert.ToHexString(encrypted.Payload, 16, 64) == ephPub);
+        Check(results, "ecdh.response.decrypt",
+            FastPairEncryptedPairing.DecryptResponse(
+                aesKey, Convert.FromHexString(expectedResponseCipher)) == "18:9C:2C:E2:AD:64");
+        Check(results, "ecdh.response.wrong.type",
+            FastPairEncryptedPairing.DecryptResponse(
+                aesKey, Convert.FromHexString("00000000000000000000000000000000")) == null);
+
+        string catalogPath = Path.Combine(AppContext.BaseDirectory, "fastpair_models.json");
+        if (File.Exists(catalogPath))
+        {
+            var catalog = FastPairCatalog.Load(catalogPath);
+            Check(results, "catalog.count", catalog.Count == 25);
+            var beats = FastPairCatalog.Find(catalog, 6980580);
+            Check(results, "catalog.beats.key",
+                beats != null && beats.PublicKeyHex.Equals(providerPub, StringComparison.OrdinalIgnoreCase));
+        }
+        else
+        {
+            Check(results, "catalog.present", false);
+        }
 
         return results;
     }

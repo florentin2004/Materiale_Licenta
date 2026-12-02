@@ -1,0 +1,277 @@
+{
+  "source": "WhisperPair testing harness (KU Leuven-COSIC), artefact CC-BY-4.0; https://github.com/KULeuven-COSIC/WhisperPair",
+  "note": "Chei publice Anti-Spoofing Fast Pair, din cache-ul oficial device-info.json (25 de modele testate).",
+  "models": [
+    {
+      "modelId": 1917389,
+      "modelIdHex": "0x1D41CD",
+      "name": "JBL Clip 5",
+      "vendor": "Harman International Industries, Inc.",
+      "deviceType": "SPEAKER",
+      "features": [
+        7
+      ],
+      "publicKey": "b3ffb73d9b6084cc3988a4dfbc922291ab8405abe7eb812b736b38fa355c14e64431eba26ae2d014ac3f754b01f737d3329327f05e48b20d2d8a13d6ad17c5ee"
+    },
+    {
+      "modelId": 2431472,
+      "modelIdHex": "0x2519F0",
+      "name": "Beosound A1 2nd Gen",
+      "vendor": "Bang & Olufsen",
+      "deviceType": "SPEAKER",
+      "features": [
+        7
+      ],
+      "publicKey": "8ba2f0e0480a8166085989ac10be19405a36f254224d5f50a292006706363ede47b8bbe8856cb9d1b40296301bc5d11acbe8a2128731170aebfbb36b452a55fa"
+    },
+    {
+      "modelId": 3293323,
+      "modelIdHex": "0x32408B",
+      "name": "JBL TUNE BEAM",
+      "vendor": "Harman",
+      "deviceType": "TRUE_WIRELESS_HEADPHONES",
+      "features": [
+        6
+      ],
+      "publicKey": "882ed306e1fe35689dc3b279319bc0951c9a78ada3caa521a19e342da2cbf5259a5ac6b4e9f61d36f04065d619eeb1060b507fca0b5dfe22bc4f8345c2fe9727"
+    },
+    {
+      "modelId": 3778746,
+      "modelIdHex": "0x39A8BA",
+      "name": "Jabra Elite 8 Active",
+      "vendor": "Jabra",
+      "deviceType": "TRUE_WIRELESS_HEADPHONES",
+      "features": [],
+      "publicKey": "5ac611131e8c6f5496b5dabccd4bea8c12833a13820ef3e24fbf59aedc071af93c4c8f3d3c1b108e5962a181fa5535e985f6991ed963482f4807f0cd30575081"
+    },
+    {
+      "modelId": 5409858,
+      "modelIdHex": "0x528C42",
+      "name": "soundcore Liberty 4 NC",
+      "vendor": "Anker",
+      "deviceType": "TRUE_WIRELESS_HEADPHONES",
+      "features": [],
+      "publicKey": "48e58d20c1dc76fe0c17a529f03ca71041fc99a39f2805526adf307794cd684cd3d55d970ff5aa21fef1ef3aec7846688b7ca1fd5eaf67577d81d0140c17eb45"
+    },
+    {
+      "modelId": 5723549,
+      "modelIdHex": "0x57559D",
+      "name": "Bose QC Ultra Headphones",
+      "vendor": "Bose Corporation",
+      "deviceType": "HEADPHONES",
+      "features": [
+        "NO_PERSONALIZED_NAME",
+        7
+      ],
+      "publicKey": "ca9765423fac03c34845c72dcd3e830c1d78c74c6913264dc0153a0f3c3c98c614a13b3c3fa42b24befd0dd54b5e54ddd37311ea1f6cac9ede43869fc681915d"
+    },
+    {
+      "modelId": 6360443,
+      "modelIdHex": "0x610D7B",
+      "name": "WH-1000XM6",
+      "vendor": "Sony Corporation",
+      "deviceType": "HEADPHONES",
+      "features": [
+        6,
+        "EDDYSTONE_TRACKING",
+        11
+      ],
+      "publicKey": "abdc1d981bbb86a2006213247078791b6eafa3cbfec2288d9844b32f822f60b225e2156f676c931e64bfa060b62257361524b6f72d75cde2b8996910c74ae4c3"
+    },
+    {
+      "modelId": 6980580,
+      "modelIdHex": "0x6A83E4",
+      "name": "Beats Solo Buds",
+      "vendor": "Apple, Inc.",
+      "deviceType": "TRUE_WIRELESS_HEADPHONES",
+      "features": [
+        6
+      ],
+      "publicKey": "e8669d357cea10bcdac4a5323bab90d8c2202d0a6a15ddc7e6ff395508f87602df42e58ec77548cb341d3a2293d78a2c69a5e8a906439576f86e3a2e2c20b910"
+    },
+    {
+      "modelId": 7278954,
+      "modelIdHex": "0x6F116A",
+      "name": "JBL Flip 6",
+      "vendor": "Harman",
+      "deviceType": "SPEAKER",
+      "features": [],
+      "publicKey": "07acb0d31b4538d9ff27e15a0d44cfac2a12929eaf1f16dca64006dbdda1baedaa462f6e5e4b0e5f76b2d69ade2952719315095d5f977f4c8c6d29ec7e52e6e8"
+    },
+    {
+      "modelId": 7340495,
+      "modelIdHex": "0x7001CF",
+      "name": "Sonos Ace",
+      "vendor": "Sonos Inc",
+      "deviceType": "HEADPHONES",
+      "features": [
+        6
+      ],
+      "publicKey": "f1a934ff0d2501c764fa6863656c99fa3caf5ea1a801a39990608ff4e3a971390f6a69e1e6ed501e569f5663c75dd7136d0823e56fdaec2715f291dffd21488a"
+    },
+    {
+      "modelId": 8625818,
+      "modelIdHex": "0x839E9A",
+      "name": "Nothing Ear (a)",
+      "vendor": "NOTHING TECHNOLOGY LIMITED",
+      "deviceType": "TRUE_WIRELESS_HEADPHONES",
+      "features": [],
+      "publicKey": "44028e315614f8cae4bf6111b7b5f533f4bbf7cfba23677708352c76d7d1c1554bd124ed906f58c82e7ae09b7c4a4b9a6b6695592795995b91f6f60b3f561eae"
+    },
+    {
+      "modelId": 9888885,
+      "modelIdHex": "0x96E475",
+      "name": "Jabra Speak2 55 UC",
+      "vendor": "Jabra",
+      "deviceType": "SPEAKER",
+      "features": [],
+      "publicKey": "292ad2f8c2dd18cf3b954ebab860a0be776df46166e9d3102a9adc6196023f5c3921767972b4c366aa08f5268633275d737c93b3fa43ce79b9478a3da64f6135"
+    },
+    {
+      "modelId": 11155060,
+      "modelIdHex": "0xAA3674",
+      "name": "Redmi Buds 5 Pro",
+      "vendor": "Xiaomi Inc.",
+      "deviceType": "TRUE_WIRELESS_HEADPHONES",
+      "features": [],
+      "publicKey": "ce4f73a4bce6ad7b5bc65abd9a054026bac01e39cb863ac39b666d0dd6bd94f538847d149cc5c609ef0caa9e3a9716ef3c3900cd77909c00bc1c39fad8019444"
+    },
+    {
+      "modelId": 11575855,
+      "modelIdHex": "0xB0A22F",
+      "name": "WONDERBOOM 4",
+      "vendor": "Logitech International SA",
+      "deviceType": "SPEAKER",
+      "features": [
+        7
+      ],
+      "publicKey": "f13d3bcce94acf6af1ec32aa2e1e5811a141e7d7c566b54d7f62dd447abaa6a02570ded2de1f2aa51d09864e63fbd40810ef52cc09758e1c7d8b0bb39d52bcd6"
+    },
+    {
+      "modelId": 12499626,
+      "modelIdHex": "0xBEBAAA",
+      "name": "WF-1000XM5",
+      "vendor": "Sony",
+      "deviceType": "TRUE_WIRELESS_HEADPHONES",
+      "features": [
+        6,
+        "EDDYSTONE_TRACKING",
+        11
+      ],
+      "publicKey": "34cb20ed83983616b48f525c4d0a62233e0ef8ad422d93b2819963c481b6f762574e8d7139ea54df3c0abf59481e9d2e08d48a665f51c86eb6618d2f9ce9b740"
+    },
+    {
+      "modelId": 12915160,
+      "modelIdHex": "0xC511D8",
+      "name": "MAJOR V",
+      "vendor": "Marshall Group",
+      "deviceType": "HEADPHONES",
+      "features": [
+        6
+      ],
+      "publicKey": "eee4b0b6914174197cdd5b525bcc7293feca8293a7288418fc4982ff02fcdb721a1e3ffe87b178a5ac4a2d51625c58e6f4bf6f2ee399a5bac3dfde21269136a7"
+    },
+    {
+      "modelId": 12934265,
+      "modelIdHex": "0xC55C79",
+      "name": "Pixel Buds Pro 2",
+      "vendor": "Google",
+      "deviceType": "TRUE_WIRELESS_HEADPHONES",
+      "features": [
+        6,
+        "EDDYSTONE_TRACKING",
+        12
+      ],
+      "publicKey": "fb029035b47f8615bf94bcabf7e970307340308daf55c5c832661adf42a7c4d4110b649ee90fa8c53ee38ab4e04ff052354849ec425083bb72ea6627ab93228b"
+    },
+    {
+      "modelId": 13285048,
+      "modelIdHex": "0xCAB6B8",
+      "name": "ATH-M20xBT",
+      "vendor": "Audio-Technica Corporation",
+      "deviceType": "HEADPHONES",
+      "features": [
+        7
+      ],
+      "publicKey": "837a2b4e2c6d3340ea04d26b120d1720b7c9b574b799fb03cca54d808d495b035255d8c086d951c4cc35737846b27a5675e49cca1bd620b0e6b45d0087ad8618"
+    },
+    {
+      "modelId": 13386638,
+      "modelIdHex": "0xCC438E",
+      "name": "WH-1000XM4",
+      "vendor": "Sony",
+      "deviceType": "HEADPHONES",
+      "features": [
+        7
+      ],
+      "publicKey": "58d588ea470916994ee351e57c68af97919fc971e6cb8f64618d6263e47adc57f25f0ed6623c738accac1f5ce2506e4d7e931cd59c16c7c79a4d0a7cf711907e"
+    },
+    {
+      "modelId": 13394952,
+      "modelIdHex": "0xCC6408",
+      "name": "OnePlus Nord Buds 3 Pro",
+      "vendor": "OnePlus Electronics (Shenzhen) Co., Ltd.",
+      "deviceType": "TRUE_WIRELESS_HEADPHONES",
+      "features": [
+        9
+      ],
+      "publicKey": "bbd7f13d371dc4ea1207e9c4456228f5431a5c9c2d62a8d2d1a4611ca4769c5c0a12b0d4f27c29aee79c94b298bece0b1234fdda78f8dab7ca6911c0bac20b3a"
+    },
+    {
+      "modelId": 13911719,
+      "modelIdHex": "0xD446A7",
+      "name": "WH-1000XM5",
+      "vendor": "Sony",
+      "deviceType": "HEADPHONES",
+      "features": [
+        6,
+        "EDDYSTONE_TRACKING"
+      ],
+      "publicKey": "c04c6c71f358808d5dda167ff1151738d697eb659a5a2f09ff9b96bb81cec78adb12bca852561aa2ec77a3fa1ceb9616915dbf4091fdeb9f14e29aa89d0c3cb2"
+    },
+    {
+      "modelId": 14502233,
+      "modelIdHex": "0xDD4959",
+      "name": "JBL Live 775NC",
+      "vendor": "Harman",
+      "deviceType": "HEADPHONES",
+      "features": [
+        6,
+        "EDDYSTONE_TRACKING",
+        7
+      ],
+      "publicKey": "ef44760d7f6b6bcdea4d215748cd1d8cecf8fda63fefd9477bbc0c6b69aa1142c1b9f2bd3aca1a5563e9f221b0ef8c82844628e7ead6a15d1d59941665e9e83b"
+    },
+    {
+      "modelId": 15473012,
+      "modelIdHex": "0xEC1974",
+      "name": "MOTIF II A.N.C.",
+      "vendor": "Marshall",
+      "deviceType": "TRUE_WIRELESS_HEADPHONES",
+      "features": [
+        6
+      ],
+      "publicKey": "54b08d3f150123505a5604913217dc13efd4735f44b07daac3a5a116fb011bf577b591f93a2cdfa1650739d8a8aace5e7cd4544111fb91d087116968c80a7824"
+    },
+    {
+      "modelId": 15984097,
+      "modelIdHex": "0xF3E5E1",
+      "name": "Poly VFree 60 Series",
+      "vendor": "Poly",
+      "deviceType": "HEADPHONES",
+      "features": [
+        7
+      ],
+      "publicKey": "6a0ba3d410d4a2e3b869b9c2c7c2da820a5a6159c88ebe45ced81b6996e7c6ef3217e4c073603933f59e44ab3fbfb59fa30abfbf9cb113284c535a0db2fd0355"
+    },
+    {
+      "modelId": 16003068,
+      "modelIdHex": "0xF42FFC",
+      "name": "WH-CH720N",
+      "vendor": "Sony",
+      "deviceType": "HEADPHONES",
+      "features": [],
+      "publicKey": "11cf14a4d09a2ce23c8774f14ff809fe6b11fae39422363d840240e7e182fdcb20fe673bdd8b971bea711c9be8170d655d62f5b975350f6a7438ffe6ff0fec7a"
+    }
+  ]
+}
