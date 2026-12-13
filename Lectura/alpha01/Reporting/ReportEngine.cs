@@ -162,7 +162,7 @@ public static class ReportEngine
                 ScanSeconds = options.ScanSeconds,
                 ActiveScan = options.ActiveScan,
                 WhisperPoc = options.WhisperPoc,
-                Filter = string.IsNullOrWhiteSpace(options.ConnectFilter) ? null : options.ConnectFilter
+                Filter = string.IsNullOrWhiteSpace(options.Target) ? null : options.Target
             },
             Summary = summary,
             Devices = deviceReports

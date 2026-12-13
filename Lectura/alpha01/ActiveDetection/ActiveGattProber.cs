@@ -17,7 +17,7 @@ public static class ActiveGattProber
     /// și Device Information Service (0x180A), și execută sonda neinvazivă pe serviciul Fast Pair (0xFE2C).
     /// Include retry logic atât pentru conectare cât și pentru enumerarea serviciilor.
     /// </summary>
-    public static async Task ProbeAsync(BluetoothDeviceRecord record, int timeoutSeconds = 15, int maxRetries = 3)
+    public static async Task ProbeAsync(BluetoothDeviceRecord record, int timeoutSeconds = 15, int maxRetries = 3, int enumTimeoutSeconds = 15)
     {
         record.Security ??= new PassiveSecurityInfo();
         record.Hardware ??= new PassiveHardwareInfo();
@@ -110,16 +110,30 @@ public static class ActiveGattProber
                 try
                 {
                     Console.WriteLine($"  -> Încercare enumerare servicii {serviceAttempt}/{maxRetries}...");
-                    servicesResult = await bleDevice.GetGattServicesAsync(BluetoothCacheMode.Uncached);
 
-                    if (servicesResult.Status == GattCommunicationStatus.Success)
+                    // Timeout explicit pentru enumerare: GetGattServicesAsync poate atârna
+                    // pe ținte cu RSSI slab sau firmware lent.
+                    var enumTask = bleDevice.GetGattServicesAsync(BluetoothCacheMode.Uncached).AsTask();
+                    var enumDelay = Task.Delay(TimeSpan.FromSeconds(enumTimeoutSeconds));
+
+                    if (await Task.WhenAny(enumTask, enumDelay) == enumDelay)
+                    {
+                        Console.WriteLine($"  -> Timeout enumerare servicii ({enumTimeoutSeconds}s).");
+                        servicesResult = null;
+                    }
+                    else
+                    {
+                        servicesResult = await enumTask;
+                    }
+
+                    if (servicesResult != null && servicesResult.Status == GattCommunicationStatus.Success)
                     {
                         Console.WriteLine($"  -> Enumerare servicii reușită la încercarea {serviceAttempt}.");
                         break;
                     }
                     else
                     {
-                        Console.WriteLine($"  -> Enumerare servicii eșuată: {servicesResult.Status}");
+                        Console.WriteLine($"  -> Enumerare servicii eșuată: {servicesResult?.Status.ToString() ?? "Timeout"}");
                     }
                 }
                 catch (Exception ex)

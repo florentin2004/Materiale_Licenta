@@ -1533,6 +1533,37 @@ Filtrul `E2AD64` acoperă ultimii 3 octeți ai adresei BLE, care rămîn constan
 - starea „pornit, neconectat, după expirarea ferestrei de pairing”, care poate fi testată separat;
 - atacurile *nonce reuse* și *invalid curve*, care cer pairing mode și au alt criteriu de succes.
 
+## 7. Rafinare CLI (--target / --recon)
+
+Rafinare făcută pe branchul `cod_test` înainte de GUI. Scopul: un model de argumente
+ușor de mapat pe butoane și eliminarea flagurilor parsate, dar nefolosite.
+
+### 7.1 Model nou
+
+- `--target=<MAC|nume>` — filtru unic de țintă; înlocuiește filtrul împrumutat din `--connect`.
+- `--recon` — rulează triajul pasiv (fostul `--connect` fără țintă).
+- `--active-scan`, `--whisper-poc`, `--report`, `--model-id`, `--whisper-encrypted-only` rămân neschimbate.
+
+### 7.2 Compatibilitate
+
+- `--connect[=<țintă>]` = alias pentru `--recon [--target=<țintă>]`.
+- `--whisper-poc=<țintă>` = alias pentru `--target=<țintă> --whisper-poc`.
+- Comenzile existente din acest document continuă să funcționeze.
+
+### 7.3 Curățenie
+
+- Eliminate: `--fast`, `--no-prompt` (erau parsate, dar nefolosite nicăieri).
+- Legate efectiv: `--timeout=<sec>` (timeout conectare sonde active, implicit 15) și
+  `--enum-timeout=<sec>` (timeout enumerare servicii GATT, implicit 15).
+
+### 7.4 Exemple
+
+```powershell
+dotnet run -- --no-scan --target=2CE2AD64 --recon
+dotnet run -- --scan=30 --target=2CE2AD64 --recon --active-scan --report
+dotnet run -- --scan=30 --target=2CE2AD64 --whisper-poc --model-id=11125027 --whisper-encrypted-only
+```
+
 ## COD
 
 "\alpha01\ActiveDetection\ActiveGattProber.cs"
@@ -1556,7 +1587,7 @@ public static class ActiveGattProber
     /// și Device Information Service (0x180A), și execută sonda neinvazivă pe serviciul Fast Pair (0xFE2C).
     /// Include retry logic atât pentru conectare cât și pentru enumerarea serviciilor.
     /// </summary>
-    public static async Task ProbeAsync(BluetoothDeviceRecord record, int timeoutSeconds = 15, int maxRetries = 3)
+    public static async Task ProbeAsync(BluetoothDeviceRecord record, int timeoutSeconds = 15, int maxRetries = 3, int enumTimeoutSeconds = 15)
     {
         record.Security ??= new PassiveSecurityInfo();
         record.Hardware ??= new PassiveHardwareInfo();
@@ -1649,16 +1680,30 @@ public static class ActiveGattProber
                 try
                 {
                     Console.WriteLine($"  -> Încercare enumerare servicii {serviceAttempt}/{maxRetries}...");
-                    servicesResult = await bleDevice.GetGattServicesAsync(BluetoothCacheMode.Uncached);
 
-                    if (servicesResult.Status == GattCommunicationStatus.Success)
+                    // Timeout explicit pentru enumerare: GetGattServicesAsync poate atârna
+                    // pe ținte cu RSSI slab sau firmware lent.
+                    var enumTask = bleDevice.GetGattServicesAsync(BluetoothCacheMode.Uncached).AsTask();
+                    var enumDelay = Task.Delay(TimeSpan.FromSeconds(enumTimeoutSeconds));
+
+                    if (await Task.WhenAny(enumTask, enumDelay) == enumDelay)
+                    {
+                        Console.WriteLine($"  -> Timeout enumerare servicii ({enumTimeoutSeconds}s).");
+                        servicesResult = null;
+                    }
+                    else
+                    {
+                        servicesResult = await enumTask;
+                    }
+
+                    if (servicesResult != null && servicesResult.Status == GattCommunicationStatus.Success)
                     {
                         Console.WriteLine($"  -> Enumerare servicii reușită la încercarea {serviceAttempt}.");
                         break;
                     }
                     else
                     {
-                        Console.WriteLine($"  -> Enumerare servicii eșuată: {servicesResult.Status}");
+                        Console.WriteLine($"  -> Enumerare servicii eșuată: {servicesResult?.Status.ToString() ?? "Timeout"}");
                     }
                 }
                 catch (Exception ex)
@@ -3048,8 +3093,8 @@ public class ParseResult
 public class ScanOptions
 {
     public int ScanSeconds { get; private set; } = 8;
-    public bool NoScan { get; private set; }
     public bool ActiveScan { get; private set; }
+    public bool Recon { get; private set; }
     public bool WhisperPoc { get; private set; }
     public int? FastPairModelId { get; private set; }
     public bool WhisperEncryptedOnly { get; private set; }
@@ -3057,13 +3102,10 @@ public class ScanOptions
     public bool ReportSelfTest { get; private set; }
     public bool Report { get; private set; }
     public string ReportPath { get; private set; } = "raport.json";
-    public bool Connect { get; private set; }
-    public string? ConnectFilter { get; private set; }
-    public bool NoPrompt { get; private set; }
-    public bool Fast { get; private set; }
+    public string? Target { get; private set; }
     public bool Debug { get; private set; }
     public bool ShowHelp { get; private set; }
-    public TimeSpan DeviceTimeout { get; private set; } = TimeSpan.FromSeconds(8);
+    public TimeSpan DeviceTimeout { get; private set; } = TimeSpan.FromSeconds(15);
     public TimeSpan EnumTimeout { get; private set; } = TimeSpan.FromSeconds(15);
     public string BaseDirectory { get; } = AppContext.BaseDirectory;
 
@@ -3088,7 +3130,6 @@ public class ScanOptions
             }
             else if (lower == "--no-scan")
             {
-                o.NoScan = true;
                 o.ScanSeconds = 0;
             }
             else if (lower == "--scan")
@@ -3105,20 +3146,43 @@ public class ScanOptions
                     result.Errors.Add($"Valoare invalidă pentru --scan: '{value}'. Se așteaptă un număr întreg pozitiv.");
             }
             else if (lower == "--active-scan") o.ActiveScan = true;
+            else if (lower == "--recon") o.Recon = true;
             else if (lower == "--whisper-selftest") o.WhisperSelfTest = true;
             else if (lower == "--report-selftest") o.ReportSelfTest = true;
+            else if (lower == "--target")
+            {
+                result.Errors.Add("Opțiunea --target necesită o valoare (ex: --target=2CE2AD64).");
+            }
+            else if (lower.StartsWith("--target="))
+            {
+                string value = a[(a.IndexOf('=') + 1)..].Trim();
+                if (!string.IsNullOrEmpty(value))
+                    o.Target = value;
+                else
+                    result.Errors.Add("Opțiunea --target necesită o valoare (ex: --target=2CE2AD64).");
+            }
+            // Alias istoric: --connect[=X] == --recon [--target=X]
+            else if (lower == "--connect")
+            {
+                o.Recon = true;
+            }
+            else if (lower.StartsWith("--connect="))
+            {
+                o.Recon = true;
+                string value = a[(a.IndexOf('=') + 1)..].Trim();
+                if (!string.IsNullOrEmpty(value))
+                    o.Target = value;
+            }
             else if (lower == "--whisper-poc")
             {
                 o.WhisperPoc = true;
-                o.Connect = true;
             }
             else if (lower.StartsWith("--whisper-poc="))
             {
                 o.WhisperPoc = true;
-                o.Connect = true;
                 string value = a[(a.IndexOf('=') + 1)..].Trim();
                 if (!string.IsNullOrEmpty(value))
-                    o.ConnectFilter = value;
+                    o.Target = value;
             }
             else if (lower.StartsWith("--model-id="))
             {
@@ -3138,19 +3202,6 @@ public class ScanOptions
             {
                 o.WhisperEncryptedOnly = true;
             }
-            else if (lower is "--connect")
-            {
-                o.Connect = true;
-            }
-            else if (lower.StartsWith("--connect="))
-            {
-                o.Connect = true;
-                string value = a[(a.IndexOf('=') + 1)..].Trim();
-                if (!string.IsNullOrEmpty(value))
-                    o.ConnectFilter = value;
-            }
-            else if (lower == "--no-prompt") o.NoPrompt = true;
-            else if (lower == "--fast") o.Fast = true;
             else if (lower == "--debug") o.Debug = true;
             else if (lower == "--report") o.Report = true;
             else if (lower.StartsWith("--report="))
@@ -3185,10 +3236,10 @@ public class ScanOptions
         return result;
     }
 
-    /// <summary>True daca nu exista filtru sau daca MAC-ul / numele se potrivesc cu filtrul.</summary>
+    /// <summary>True daca nu exista tinta sau daca MAC-ul / numele se potrivesc cu tinta.</summary>
     public bool MatchesFilter(string? macAddress, string? name)
     {
-        string? filter = ConnectFilter;
+        string? filter = Target;
         if (string.IsNullOrWhiteSpace(filter))
             return true;
 
@@ -3218,38 +3269,55 @@ public class ScanOptions
         return idx >= 4 ? new string(hex, 0, idx) : string.Empty;
     }
 
+    public int DeviceTimeoutSeconds => (int)Math.Max(1, DeviceTimeout.TotalSeconds);
+    public int EnumTimeoutSeconds => (int)Math.Max(1, EnumTimeout.TotalSeconds);
+
     public static void PrintHelp()
     {
         Console.WriteLine("""
         Utilizare:
           dotnet run -- [optiuni]
 
-        Optiuni disponibile:
-          --help, -h               Afiseaza acest mesaj de ajutor si iese.
-          --scan=<secunde>         Durata scanarii pasive BLE (implicit: 8 secunde).
-          --no-scan                Sare peste scanarea BLE (analizeaza doar istoricul din devices_db.json).
-          --connect[=<filtru>]     Ruleaza triajul pasiv (ReconEngine) si salveaza candidatii in recon_targets.json.
-          --active-scan            Ruleaza sondarea activa GATT (enumera serviciile, citeste 0x180A si testeaza 0xFE2C) pe tintele conectabile.
-          --whisper-poc[=<MAC>]    PoC WhisperPair (CVE-2025-36911): scrie Key-based Pairing si citeste raspunsul. DOAR pe dispozitive proprii; necesita filtru MAC.
-          --model-id=<id>          Seteaza manual Model ID-ul Fast Pair (decimal sau 0xHEX) pentru a incarca cheia Anti-Spoofing din catalog.
-          --whisper-encrypted-only Testeaza doar cererea conforma specificatiei (ECDH + AES), fara variantele RAW.
-          --whisper-selftest       Ruleaza testele deterministe (builder/parser/AES) fara hardware Bluetooth.
-          --report-selftest        Ruleaza testele deterministe pentru raportul JSON (stari/riscuri/serializare).
-          --report[=<fisier>]      Genereaza raportul JSON final (implicit: raport.json) cu stari Pass/Fail/Info si riscuri.
-          --debug                  Afiseaza detalii suplimentare in timpul scanarii si filtrarii.
+        Moduri (se pot combina):
+          (implicit)               Scanare pasiva BLE; fara triaj.
+          --recon                  Ruleaza triajul pasiv (ReconEngine) si salveaza candidatii.
+          --active-scan            Sondeaza GATT tintele (servicii, 0x180A, test 0xFE2C).
+          --whisper-poc            PoC WhisperPair (CVE-2025-36911): Key-based Pairing + raspuns.
 
-        Optiuni rezervate (parsate, dar inca nefolosite):
-          --fast, --no-prompt, --timeout=<sec>, --enum-timeout=<sec>
+        Tinta:
+          --target=<MAC|nume>      Filtreaza o singura tinta (fragment MAC sau nume).
+
+        Scanare:
+          --scan=<secunde>         Durata scanarii pasive BLE (implicit: 8).
+          --no-scan                Sare peste scanare; foloseste istoricul devices_db.json.
+
+        WhisperPair:
+          --model-id=<id>          Model ID Fast Pair (decimal sau 0xHEX) pentru cheia Anti-Spoofing.
+          --whisper-encrypted-only Doar cererea conforma (ECDH+AES), fara variantele RAW.
+
+        Raport:
+          --report[=<fisier>]      Genereaza raportul JSON final (implicit: raport.json).
+
+        Diagnostic:
+          --whisper-selftest       Teste deterministe crypto/parser (fara hardware).
+          --report-selftest        Teste deterministe raport JSON (fara hardware).
+          --debug                  Afiseaza detalii suplimentare la scanare/filtrare.
+          --timeout=<sec>          Timeout conectare pentru sondele active (implicit: 15).
+          --enum-timeout=<sec>     Timeout enumerare servicii GATT (implicit: 15).
+          --help, -h               Afiseaza acest mesaj si iese.
+
+        Alias-uri pastrate pentru compatibilitate:
+          --connect[=<tinta>]      Echivalent cu --recon [--target=<tinta>].
+          --whisper-poc=<tinta>    Echivalent cu --target=<tinta> --whisper-poc.
 
         Exemple:
           dotnet run -- --help
           dotnet run -- --scan=10 --debug
-          dotnet run -- --no-scan --connect=2CE2AD64
-          dotnet run -- --scan=6 --connect=2CE2AD64 --active-scan
-          dotnet run -- --no-scan --connect=D1D32CE2AD64 --active-scan
+          dotnet run -- --no-scan --target=2CE2AD64 --recon
+          dotnet run -- --scan=30 --target=2CE2AD64 --recon --active-scan --report
+          dotnet run -- --no-scan --target=2CE2AD64 --active-scan
+          dotnet run -- --scan=30 --target=2CE2AD64 --whisper-poc --model-id=11125027 --whisper-encrypted-only
           dotnet run -- --whisper-selftest
-          dotnet run -- --scan=10 --whisper-poc=C4022CE2AD64
-          dotnet run -- --scan=8 --connect=2CE2AD64 --report=raport.json
         """);
     }
 }
@@ -3550,7 +3618,7 @@ public class Program
         Console.WriteLine($"[REZULTAT] Dispozitive {scope}: {detectedDevices.Count} (afisate/analizate: {filteredDevices.Count})");
 
         // 3. Triaj pasiv (ReconEngine) - PRIMUL TRIAJ
-        if (opts.Connect)
+        if (opts.Recon)
         {
             var reconEngine = ReconEngine.LoadFromFile(Path.Combine(baseDir, "vulnerabilities.json"));
             var targets = reconEngine.BuildTargets(filteredDevices);
@@ -3573,6 +3641,7 @@ public class Program
             Console.WriteLine("[INFO]   2. Ținta BLE NU este conectată la alt dispozitiv (telefon)");
             Console.WriteLine("[INFO]   3. Ținta este în mod discoverable/pairing (dacă e necesar)");
             Console.WriteLine("[INFO]   4. Ținta este în raza de acoperire (RSSI > -70 dBm ideal)");
+            Console.WriteLine($"[INFO]   Timeout conectare: {opts.DeviceTimeoutSeconds}s | Timeout enumerare: {opts.EnumTimeoutSeconds}s");
             Console.WriteLine("[INFO] ================================================\n");
 
             var activeCandidates = filteredDevices
@@ -3592,7 +3661,11 @@ public class Program
                     Console.WriteLine($"  Transport: {device.Security?.ConnectionType ?? "N/A"}");
                     Console.WriteLine($"  RSSI: {device.Advertisement?.LastRssi ?? 0} dBm | AddressKind: {device.Advertisement?.AddressKind}");
 
-                    await ActiveGattProber.ProbeAsync(device, timeoutSeconds: 15, maxRetries: 3);
+                    await ActiveGattProber.ProbeAsync(
+                        device,
+                        timeoutSeconds: opts.DeviceTimeoutSeconds,
+                        maxRetries: 3,
+                        enumTimeoutSeconds: opts.EnumTimeoutSeconds);
                     device.LastScanMode = "Active";
                     probedCount++;
                 }
@@ -3604,7 +3677,7 @@ public class Program
                 // AL DOILEA TRIAJ după sondarea activă
                 // Rulează doar când avem și --connect și --active-scan și am sondat cel puțin un dispozitiv
                 // ============================================================
-                if (opts.Connect && probedCount > 0)
+                if (opts.Recon && probedCount > 0)
                 {
                     Console.WriteLine("\n[RECON] Rulare triaj actualizat după sondarea activă...");
                     var reconEngine = ReconEngine.LoadFromFile(Path.Combine(baseDir, "vulnerabilities.json"));
@@ -3626,20 +3699,19 @@ public class Program
             Console.WriteLine("\n[WHISPER-POC] Test Key-based Pairing (CVE-2025-36911).");
             Console.WriteLine("[WHISPER-POC] DOAR pe dispozitive proprii. Nu se face pairing BR/EDR, nu se scrie Account Key.");
 
-            if (string.IsNullOrWhiteSpace(opts.ConnectFilter))
+            if (string.IsNullOrWhiteSpace(opts.Target))
             {
-                Console.WriteLine("[WHISPER-POC] Fără țintă: folosește --whisper-poc=<MAC sau fragment MAC>. "
-                                + "Ex: --no-scan --whisper-poc=C4022CE2AD64");
+                Console.WriteLine("[WHISPER-POC] Fără țintă: folosește --target=<MAC sau fragment MAC>. "
+                                + "Ex: --no-scan --target=C4022CE2AD64 --whisper-poc");
             }
             else
             {
-                var pocTargets = filteredDevices
-                    .Where(d => opts.MatchesFilter(d.MacAddress, d.Name))
-                    .ToList();
+                // filteredDevices a fost deja filtrat după --target.
+                var pocTargets = filteredDevices;
 
                 if (pocTargets.Count == 0)
                 {
-                    Console.WriteLine($"[WHISPER-POC] Nicio înregistrare pentru '{opts.ConnectFilter}'. "
+                    Console.WriteLine($"[WHISPER-POC] Nicio înregistrare pentru '{opts.Target}'. "
                                     + "Rulează --scan=10 sau folosește --no-scan cu un MAC din istoric.");
                 }
                 else
@@ -3652,7 +3724,7 @@ public class Program
                                         + "- se încearcă oricum, conform paperului.");
 
                         WhisperPairResult result = await KeyBasedPairingProber.ExecuteAsync(
-                            target, timeoutSeconds: 15, maxRetries: 3, responseTimeoutSeconds: 12,
+                            target, timeoutSeconds: opts.DeviceTimeoutSeconds, maxRetries: 3, responseTimeoutSeconds: 12,
                             modelId: opts.FastPairModelId, encryptedOnly: opts.WhisperEncryptedOnly);
 
                         target.LastScanMode = "Active(WhisperPoc)";
@@ -3690,7 +3762,7 @@ public class Program
         {
             Console.WriteLine("\n[REPORT] Generare raport JSON...");
             var reportRecon = ReconEngine.LoadFromFile(Path.Combine(baseDir, "vulnerabilities.json"));
-            var reportRecords = string.IsNullOrWhiteSpace(opts.ConnectFilter)
+            var reportRecords = string.IsNullOrWhiteSpace(opts.Target)
                 ? detectedDevices
                 : filteredDevices;
 
@@ -3878,7 +3950,7 @@ public static class ReportEngine
                 ScanSeconds = options.ScanSeconds,
                 ActiveScan = options.ActiveScan,
                 WhisperPoc = options.WhisperPoc,
-                Filter = string.IsNullOrWhiteSpace(options.ConnectFilter) ? null : options.ConnectFilter
+                Filter = string.IsNullOrWhiteSpace(options.Target) ? null : options.Target
             },
             Summary = summary,
             Devices = deviceReports

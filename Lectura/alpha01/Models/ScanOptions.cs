@@ -17,8 +17,8 @@ public class ParseResult
 public class ScanOptions
 {
     public int ScanSeconds { get; private set; } = 8;
-    public bool NoScan { get; private set; }
     public bool ActiveScan { get; private set; }
+    public bool Recon { get; private set; }
     public bool WhisperPoc { get; private set; }
     public int? FastPairModelId { get; private set; }
     public bool WhisperEncryptedOnly { get; private set; }
@@ -26,13 +26,10 @@ public class ScanOptions
     public bool ReportSelfTest { get; private set; }
     public bool Report { get; private set; }
     public string ReportPath { get; private set; } = "raport.json";
-    public bool Connect { get; private set; }
-    public string? ConnectFilter { get; private set; }
-    public bool NoPrompt { get; private set; }
-    public bool Fast { get; private set; }
+    public string? Target { get; private set; }
     public bool Debug { get; private set; }
     public bool ShowHelp { get; private set; }
-    public TimeSpan DeviceTimeout { get; private set; } = TimeSpan.FromSeconds(8);
+    public TimeSpan DeviceTimeout { get; private set; } = TimeSpan.FromSeconds(15);
     public TimeSpan EnumTimeout { get; private set; } = TimeSpan.FromSeconds(15);
     public string BaseDirectory { get; } = AppContext.BaseDirectory;
 
@@ -57,7 +54,6 @@ public class ScanOptions
             }
             else if (lower == "--no-scan")
             {
-                o.NoScan = true;
                 o.ScanSeconds = 0;
             }
             else if (lower == "--scan")
@@ -74,20 +70,43 @@ public class ScanOptions
                     result.Errors.Add($"Valoare invalidă pentru --scan: '{value}'. Se așteaptă un număr întreg pozitiv.");
             }
             else if (lower == "--active-scan") o.ActiveScan = true;
+            else if (lower == "--recon") o.Recon = true;
             else if (lower == "--whisper-selftest") o.WhisperSelfTest = true;
             else if (lower == "--report-selftest") o.ReportSelfTest = true;
+            else if (lower == "--target")
+            {
+                result.Errors.Add("Opțiunea --target necesită o valoare (ex: --target=2CE2AD64).");
+            }
+            else if (lower.StartsWith("--target="))
+            {
+                string value = a[(a.IndexOf('=') + 1)..].Trim();
+                if (!string.IsNullOrEmpty(value))
+                    o.Target = value;
+                else
+                    result.Errors.Add("Opțiunea --target necesită o valoare (ex: --target=2CE2AD64).");
+            }
+            // Alias istoric: --connect[=X] == --recon [--target=X]
+            else if (lower == "--connect")
+            {
+                o.Recon = true;
+            }
+            else if (lower.StartsWith("--connect="))
+            {
+                o.Recon = true;
+                string value = a[(a.IndexOf('=') + 1)..].Trim();
+                if (!string.IsNullOrEmpty(value))
+                    o.Target = value;
+            }
             else if (lower == "--whisper-poc")
             {
                 o.WhisperPoc = true;
-                o.Connect = true;
             }
             else if (lower.StartsWith("--whisper-poc="))
             {
                 o.WhisperPoc = true;
-                o.Connect = true;
                 string value = a[(a.IndexOf('=') + 1)..].Trim();
                 if (!string.IsNullOrEmpty(value))
-                    o.ConnectFilter = value;
+                    o.Target = value;
             }
             else if (lower.StartsWith("--model-id="))
             {
@@ -107,19 +126,6 @@ public class ScanOptions
             {
                 o.WhisperEncryptedOnly = true;
             }
-            else if (lower is "--connect")
-            {
-                o.Connect = true;
-            }
-            else if (lower.StartsWith("--connect="))
-            {
-                o.Connect = true;
-                string value = a[(a.IndexOf('=') + 1)..].Trim();
-                if (!string.IsNullOrEmpty(value))
-                    o.ConnectFilter = value;
-            }
-            else if (lower == "--no-prompt") o.NoPrompt = true;
-            else if (lower == "--fast") o.Fast = true;
             else if (lower == "--debug") o.Debug = true;
             else if (lower == "--report") o.Report = true;
             else if (lower.StartsWith("--report="))
@@ -154,10 +160,10 @@ public class ScanOptions
         return result;
     }
 
-    /// <summary>True daca nu exista filtru sau daca MAC-ul / numele se potrivesc cu filtrul.</summary>
+    /// <summary>True daca nu exista tinta sau daca MAC-ul / numele se potrivesc cu tinta.</summary>
     public bool MatchesFilter(string? macAddress, string? name)
     {
-        string? filter = ConnectFilter;
+        string? filter = Target;
         if (string.IsNullOrWhiteSpace(filter))
             return true;
 
@@ -187,38 +193,55 @@ public class ScanOptions
         return idx >= 4 ? new string(hex, 0, idx) : string.Empty;
     }
 
+    public int DeviceTimeoutSeconds => (int)Math.Max(1, DeviceTimeout.TotalSeconds);
+    public int EnumTimeoutSeconds => (int)Math.Max(1, EnumTimeout.TotalSeconds);
+
     public static void PrintHelp()
     {
         Console.WriteLine("""
         Utilizare:
           dotnet run -- [optiuni]
 
-        Optiuni disponibile:
-          --help, -h               Afiseaza acest mesaj de ajutor si iese.
-          --scan=<secunde>         Durata scanarii pasive BLE (implicit: 8 secunde).
-          --no-scan                Sare peste scanarea BLE (analizeaza doar istoricul din devices_db.json).
-          --connect[=<filtru>]     Ruleaza triajul pasiv (ReconEngine) si salveaza candidatii in recon_targets.json.
-          --active-scan            Ruleaza sondarea activa GATT (enumera serviciile, citeste 0x180A si testeaza 0xFE2C) pe tintele conectabile.
-          --whisper-poc[=<MAC>]    PoC WhisperPair (CVE-2025-36911): scrie Key-based Pairing si citeste raspunsul. DOAR pe dispozitive proprii; necesita filtru MAC.
-          --model-id=<id>          Seteaza manual Model ID-ul Fast Pair (decimal sau 0xHEX) pentru a incarca cheia Anti-Spoofing din catalog.
-          --whisper-encrypted-only Testeaza doar cererea conforma specificatiei (ECDH + AES), fara variantele RAW.
-          --whisper-selftest       Ruleaza testele deterministe (builder/parser/AES) fara hardware Bluetooth.
-          --report-selftest        Ruleaza testele deterministe pentru raportul JSON (stari/riscuri/serializare).
-          --report[=<fisier>]      Genereaza raportul JSON final (implicit: raport.json) cu stari Pass/Fail/Info si riscuri.
-          --debug                  Afiseaza detalii suplimentare in timpul scanarii si filtrarii.
+        Moduri (se pot combina):
+          (implicit)               Scanare pasiva BLE; fara triaj.
+          --recon                  Ruleaza triajul pasiv (ReconEngine) si salveaza candidatii.
+          --active-scan            Sondeaza GATT tintele (servicii, 0x180A, test 0xFE2C).
+          --whisper-poc            PoC WhisperPair (CVE-2025-36911): Key-based Pairing + raspuns.
 
-        Optiuni rezervate (parsate, dar inca nefolosite):
-          --fast, --no-prompt, --timeout=<sec>, --enum-timeout=<sec>
+        Tinta:
+          --target=<MAC|nume>      Filtreaza o singura tinta (fragment MAC sau nume).
+
+        Scanare:
+          --scan=<secunde>         Durata scanarii pasive BLE (implicit: 8).
+          --no-scan                Sare peste scanare; foloseste istoricul devices_db.json.
+
+        WhisperPair:
+          --model-id=<id>          Model ID Fast Pair (decimal sau 0xHEX) pentru cheia Anti-Spoofing.
+          --whisper-encrypted-only Doar cererea conforma (ECDH+AES), fara variantele RAW.
+
+        Raport:
+          --report[=<fisier>]      Genereaza raportul JSON final (implicit: raport.json).
+
+        Diagnostic:
+          --whisper-selftest       Teste deterministe crypto/parser (fara hardware).
+          --report-selftest        Teste deterministe raport JSON (fara hardware).
+          --debug                  Afiseaza detalii suplimentare la scanare/filtrare.
+          --timeout=<sec>          Timeout conectare pentru sondele active (implicit: 15).
+          --enum-timeout=<sec>     Timeout enumerare servicii GATT (implicit: 15).
+          --help, -h               Afiseaza acest mesaj si iese.
+
+        Alias-uri pastrate pentru compatibilitate:
+          --connect[=<tinta>]      Echivalent cu --recon [--target=<tinta>].
+          --whisper-poc=<tinta>    Echivalent cu --target=<tinta> --whisper-poc.
 
         Exemple:
           dotnet run -- --help
           dotnet run -- --scan=10 --debug
-          dotnet run -- --no-scan --connect=2CE2AD64
-          dotnet run -- --scan=6 --connect=2CE2AD64 --active-scan
-          dotnet run -- --no-scan --connect=D1D32CE2AD64 --active-scan
+          dotnet run -- --no-scan --target=2CE2AD64 --recon
+          dotnet run -- --scan=30 --target=2CE2AD64 --recon --active-scan --report
+          dotnet run -- --no-scan --target=2CE2AD64 --active-scan
+          dotnet run -- --scan=30 --target=2CE2AD64 --whisper-poc --model-id=11125027 --whisper-encrypted-only
           dotnet run -- --whisper-selftest
-          dotnet run -- --scan=10 --whisper-poc=C4022CE2AD64
-          dotnet run -- --scan=8 --connect=2CE2AD64 --report=raport.json
         """);
     }
 }

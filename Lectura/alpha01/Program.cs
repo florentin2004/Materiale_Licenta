@@ -77,7 +77,7 @@ public class Program
         Console.WriteLine($"[REZULTAT] Dispozitive {scope}: {detectedDevices.Count} (afisate/analizate: {filteredDevices.Count})");
 
         // 3. Triaj pasiv (ReconEngine) - PRIMUL TRIAJ
-        if (opts.Connect)
+        if (opts.Recon)
         {
             var reconEngine = ReconEngine.LoadFromFile(Path.Combine(baseDir, "vulnerabilities.json"));
             var targets = reconEngine.BuildTargets(filteredDevices);
@@ -100,6 +100,7 @@ public class Program
             Console.WriteLine("[INFO]   2. Ținta BLE NU este conectată la alt dispozitiv (telefon)");
             Console.WriteLine("[INFO]   3. Ținta este în mod discoverable/pairing (dacă e necesar)");
             Console.WriteLine("[INFO]   4. Ținta este în raza de acoperire (RSSI > -70 dBm ideal)");
+            Console.WriteLine($"[INFO]   Timeout conectare: {opts.DeviceTimeoutSeconds}s | Timeout enumerare: {opts.EnumTimeoutSeconds}s");
             Console.WriteLine("[INFO] ================================================\n");
 
             var activeCandidates = filteredDevices
@@ -119,7 +120,11 @@ public class Program
                     Console.WriteLine($"  Transport: {device.Security?.ConnectionType ?? "N/A"}");
                     Console.WriteLine($"  RSSI: {device.Advertisement?.LastRssi ?? 0} dBm | AddressKind: {device.Advertisement?.AddressKind}");
 
-                    await ActiveGattProber.ProbeAsync(device, timeoutSeconds: 15, maxRetries: 3);
+                    await ActiveGattProber.ProbeAsync(
+                        device,
+                        timeoutSeconds: opts.DeviceTimeoutSeconds,
+                        maxRetries: 3,
+                        enumTimeoutSeconds: opts.EnumTimeoutSeconds);
                     device.LastScanMode = "Active";
                     probedCount++;
                 }
@@ -131,7 +136,7 @@ public class Program
                 // AL DOILEA TRIAJ după sondarea activă
                 // Rulează doar când avem și --connect și --active-scan și am sondat cel puțin un dispozitiv
                 // ============================================================
-                if (opts.Connect && probedCount > 0)
+                if (opts.Recon && probedCount > 0)
                 {
                     Console.WriteLine("\n[RECON] Rulare triaj actualizat după sondarea activă...");
                     var reconEngine = ReconEngine.LoadFromFile(Path.Combine(baseDir, "vulnerabilities.json"));
@@ -153,20 +158,19 @@ public class Program
             Console.WriteLine("\n[WHISPER-POC] Test Key-based Pairing (CVE-2025-36911).");
             Console.WriteLine("[WHISPER-POC] DOAR pe dispozitive proprii. Nu se face pairing BR/EDR, nu se scrie Account Key.");
 
-            if (string.IsNullOrWhiteSpace(opts.ConnectFilter))
+            if (string.IsNullOrWhiteSpace(opts.Target))
             {
-                Console.WriteLine("[WHISPER-POC] Fără țintă: folosește --whisper-poc=<MAC sau fragment MAC>. "
-                                + "Ex: --no-scan --whisper-poc=C4022CE2AD64");
+                Console.WriteLine("[WHISPER-POC] Fără țintă: folosește --target=<MAC sau fragment MAC>. "
+                                + "Ex: --no-scan --target=C4022CE2AD64 --whisper-poc");
             }
             else
             {
-                var pocTargets = filteredDevices
-                    .Where(d => opts.MatchesFilter(d.MacAddress, d.Name))
-                    .ToList();
+                // filteredDevices a fost deja filtrat după --target.
+                var pocTargets = filteredDevices;
 
                 if (pocTargets.Count == 0)
                 {
-                    Console.WriteLine($"[WHISPER-POC] Nicio înregistrare pentru '{opts.ConnectFilter}'. "
+                    Console.WriteLine($"[WHISPER-POC] Nicio înregistrare pentru '{opts.Target}'. "
                                     + "Rulează --scan=10 sau folosește --no-scan cu un MAC din istoric.");
                 }
                 else
@@ -179,7 +183,7 @@ public class Program
                                         + "- se încearcă oricum, conform paperului.");
 
                         WhisperPairResult result = await KeyBasedPairingProber.ExecuteAsync(
-                            target, timeoutSeconds: 15, maxRetries: 3, responseTimeoutSeconds: 12,
+                            target, timeoutSeconds: opts.DeviceTimeoutSeconds, maxRetries: 3, responseTimeoutSeconds: 12,
                             modelId: opts.FastPairModelId, encryptedOnly: opts.WhisperEncryptedOnly);
 
                         target.LastScanMode = "Active(WhisperPoc)";
@@ -217,7 +221,7 @@ public class Program
         {
             Console.WriteLine("\n[REPORT] Generare raport JSON...");
             var reportRecon = ReconEngine.LoadFromFile(Path.Combine(baseDir, "vulnerabilities.json"));
-            var reportRecords = string.IsNullOrWhiteSpace(opts.ConnectFilter)
+            var reportRecords = string.IsNullOrWhiteSpace(opts.Target)
                 ? detectedDevices
                 : filteredDevices;
 
