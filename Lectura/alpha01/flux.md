@@ -1564,6 +1564,29 @@ dotnet run -- --scan=30 --target=2CE2AD64 --recon --active-scan --report
 dotnet run -- --scan=30 --target=2CE2AD64 --whisper-poc --model-id=11125027 --whisper-encrypted-only
 ```
 
+### 7.5 O singură comandă: `--whisper`
+
+`--whisper` este modul user-friendly: face scanare 30 s -> triaj -> PoC criptat -> raport JSON.
+Nu mai trebuie repetați `--scan`, `--model-id`, `--whisper-encrypted-only` și `--report`.
+Ținta și Model ID-ul se rezolvă automat, în ordinea priorității:
+
+1. `--target` / `--model-id` explicite (override).
+2. `whisper_targets.json` (prima intrare validă, cu `mac` și `modelId` opțional).
+3. Dacă nu există fișierul și triajul găsește **exact un** candidat, acela e folosit.
+
+Dacă sunt mai mulți candidați și niciun MAC configurat, unealta afișează contul și nu alege arbitrar.
+`--whisper-poc` rămâne pentru control manual, pas cu pas.
+
+Exemplu de conținut `whisper_targets.json`:
+
+```json
+{
+  "targets": [
+    { "mac": "2CE2AD64", "modelId": 11125027, "name": "Philips TAT3509 (test propriu)" }
+  ]
+}
+```
+
 ## COD
 
 "\alpha01\ActiveDetection\ActiveGattProber.cs"
@@ -3096,6 +3119,7 @@ public class ScanOptions
     public bool ActiveScan { get; private set; }
     public bool Recon { get; private set; }
     public bool WhisperPoc { get; private set; }
+    public bool OneShotWhisper { get; private set; }
     public int? FastPairModelId { get; private set; }
     public bool WhisperEncryptedOnly { get; private set; }
     public bool WhisperSelfTest { get; private set; }
@@ -3117,6 +3141,7 @@ public class ScanOptions
     {
         var result = new ParseResult();
         var o = result.Options;
+        bool scanSpecified = false;
 
         foreach (var raw in args ?? Array.Empty<string>())
         {
@@ -3131,6 +3156,7 @@ public class ScanOptions
             else if (lower == "--no-scan")
             {
                 o.ScanSeconds = 0;
+                scanSpecified = true;
             }
             else if (lower == "--scan")
             {
@@ -3141,12 +3167,16 @@ public class ScanOptions
             {
                 string value = a["--scan=".Length..];
                 if (int.TryParse(value, out int s) && s > 0)
+                {
                     o.ScanSeconds = s;
+                    scanSpecified = true;
+                }
                 else
                     result.Errors.Add($"Valoare invalidă pentru --scan: '{value}'. Se așteaptă un număr întreg pozitiv.");
             }
             else if (lower == "--active-scan") o.ActiveScan = true;
             else if (lower == "--recon") o.Recon = true;
+            else if (lower == "--whisper") o.OneShotWhisper = true;
             else if (lower == "--whisper-selftest") o.WhisperSelfTest = true;
             else if (lower == "--report-selftest") o.ReportSelfTest = true;
             else if (lower == "--target")
@@ -3233,7 +3263,29 @@ public class ScanOptions
             }
         }
 
+        if (o.OneShotWhisper)
+        {
+            // O singură comandă: scanare -> triaj -> PoC criptat -> raport.
+            if (!scanSpecified)
+                o.ScanSeconds = 30;
+
+            o.Recon = true;
+            o.WhisperPoc = true;
+            o.WhisperEncryptedOnly = true;
+            o.Report = true;
+        }
+
         return result;
+    }
+
+    /// <summary>Aplică ținta și Model ID-ul rezolvate dintr-un fișier de configurare, dacă nu au fost date explicit.</summary>
+    internal void ApplyResolvedTarget(string mac, int? modelId)
+    {
+        if (string.IsNullOrWhiteSpace(Target))
+            Target = mac;
+
+        if (FastPairModelId is null && modelId is not null)
+            FastPairModelId = modelId;
     }
 
     /// <summary>True daca nu exista tinta sau daca MAC-ul / numele se potrivesc cu tinta.</summary>
@@ -3282,6 +3334,9 @@ public class ScanOptions
           (implicit)               Scanare pasiva BLE; fara triaj.
           --recon                  Ruleaza triajul pasiv (ReconEngine) si salveaza candidatii.
           --active-scan            Sondeaza GATT tintele (servicii, 0x180A, test 0xFE2C).
+          --whisper                O comanda: scanare + triaj + PoC criptat + raport.
+                                   Ia tinta si Model ID din whisper_targets.json
+                                   (sau dintr-un candidat unic gasit la scanare).
           --whisper-poc            PoC WhisperPair (CVE-2025-36911): Key-based Pairing + raspuns.
 
         Tinta:
@@ -3311,6 +3366,7 @@ public class ScanOptions
           --whisper-poc=<tinta>    Echivalent cu --target=<tinta> --whisper-poc.
 
         Exemple:
+          dotnet run -- --whisper
           dotnet run -- --help
           dotnet run -- --scan=10 --debug
           dotnet run -- --no-scan --target=2CE2AD64 --recon
@@ -3537,6 +3593,77 @@ public class PassiveDetectionService
 }
 ```
 
+"\alpha01\Models\WhisperTargetConfig.cs"
+```csharp
+using System.Text.Json;
+
+namespace BluetoothAuditor;
+
+/// <summary>O intrare din whisper_targets.json: MAC + Model ID optional.</summary>
+public sealed record WhisperTargetEntry(string Mac, int? ModelId, string? Name);
+
+/// <summary>
+/// Configurează rulare --whisper fără argumente lungi.
+/// Fișierul e opțional; dacă lipsește, se folosește candidatul unic de la triaj.
+/// </summary>
+public static class WhisperTargetConfig
+{
+    public static string FilePath => Path.Combine(AppContext.BaseDirectory, "whisper_targets.json");
+
+    /// <summary>Întoarce prima intrare validă, sau null dacă fișierul nu există/e gol.</summary>
+    public static WhisperTargetEntry? LoadFirst()
+    {
+        if (!File.Exists(FilePath))
+            return null;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(FilePath));
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("targets", out var array) ||
+                array.ValueKind != JsonValueKind.Array)
+            {
+                return null;
+            }
+
+            foreach (var element in array.EnumerateArray())
+            {
+                if (element.ValueKind != JsonValueKind.Object)
+                    continue;
+
+                string? mac = ReadString(element, "mac");
+                if (string.IsNullOrWhiteSpace(mac))
+                    continue;
+
+                int? modelId = null;
+                if (element.TryGetProperty("modelId", out var mid))
+                {
+                    if (mid.ValueKind == JsonValueKind.Number && mid.TryGetInt32(out int number))
+                        modelId = number;
+                    else if (mid.ValueKind == JsonValueKind.String &&
+                             int.TryParse(mid.GetString(), out int parsed))
+                        modelId = parsed;
+                }
+
+                return new WhisperTargetEntry(mac.Trim(), modelId, ReadString(element, "name"));
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[WHISPER] whisper_targets.json invalid: {ex.Message}");
+        }
+
+        return null;
+    }
+
+    private static string? ReadString(JsonElement element, string property) =>
+        element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+}
+```
+
 "\alpha01\Program.cs"
 ```csharp
 using System;
@@ -3597,6 +3724,23 @@ public class Program
 
         string baseDir = opts.BaseDirectory;
 
+        // Configurare opțională pentru --whisper: ținta și Model ID din fișier,
+        // nu din argumente lungi. Explicitul --target / --model-id are prioritate.
+        if (opts.OneShotWhisper)
+        {
+            var configured = WhisperTargetConfig.LoadFirst();
+            if (configured is not null)
+            {
+                opts.ApplyResolvedTarget(configured.Mac, configured.ModelId);
+                Console.WriteLine($"[WHISPER] Țintă din whisper_targets.json: {configured.Mac}"
+                                  + (configured.ModelId is int id ? $" | Model ID: {id}" : " | Model ID: auto"));
+            }
+            else
+            {
+                Console.WriteLine("[WHISPER] whisper_targets.json fără intrări; se caută un candidat unic la scanare.");
+            }
+        }
+
         // 1. Verificare dispozitive conectate la laptop -> doar in consola, fara salvare in JSON
         await ConnectedDeviceChecker.CheckAndPrintConnectedAsync();
 
@@ -3608,6 +3752,27 @@ public class Program
 
         var passiveDetection = new PassiveDetectionService(lookupStore, historyStore);
         var detectedDevices = await passiveDetection.ExecuteAsync(opts);
+
+        // Pentru --whisper, dacă nu avem țintă nici din CLI, nici din config,
+        // o alegem automat doar când triajul găsește exact un candidat.
+        if (opts.OneShotWhisper && string.IsNullOrWhiteSpace(opts.Target))
+        {
+            var earlyRecon = ReconEngine.LoadFromFile(Path.Combine(baseDir, "vulnerabilities.json"));
+            var earlyCandidates = earlyRecon.BuildTargets(detectedDevices)
+                .Where(t => t.Hypotheses.Count > 0)
+                .ToList();
+
+            if (earlyCandidates.Count == 1)
+            {
+                opts.ApplyResolvedTarget(earlyCandidates[0].MacAddress, null);
+                Console.WriteLine($"[WHISPER] Candidat unic la triaj: {opts.Target}");
+            }
+            else
+            {
+                Console.WriteLine($"[WHISPER] {earlyCandidates.Count} candidați la triaj; "
+                                  + "specifică unul în whisper_targets.json sau cu --target.");
+            }
+        }
 
         // Filtrare optionala pe o tinta anume (--connect=<filtru>)
         var filteredDevices = detectedDevices

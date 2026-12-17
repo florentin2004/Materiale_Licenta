@@ -20,6 +20,7 @@ public class ScanOptions
     public bool ActiveScan { get; private set; }
     public bool Recon { get; private set; }
     public bool WhisperPoc { get; private set; }
+    public bool OneShotWhisper { get; private set; }
     public int? FastPairModelId { get; private set; }
     public bool WhisperEncryptedOnly { get; private set; }
     public bool WhisperSelfTest { get; private set; }
@@ -41,6 +42,7 @@ public class ScanOptions
     {
         var result = new ParseResult();
         var o = result.Options;
+        bool scanSpecified = false;
 
         foreach (var raw in args ?? Array.Empty<string>())
         {
@@ -55,6 +57,7 @@ public class ScanOptions
             else if (lower == "--no-scan")
             {
                 o.ScanSeconds = 0;
+                scanSpecified = true;
             }
             else if (lower == "--scan")
             {
@@ -65,12 +68,16 @@ public class ScanOptions
             {
                 string value = a["--scan=".Length..];
                 if (int.TryParse(value, out int s) && s > 0)
+                {
                     o.ScanSeconds = s;
+                    scanSpecified = true;
+                }
                 else
                     result.Errors.Add($"Valoare invalidă pentru --scan: '{value}'. Se așteaptă un număr întreg pozitiv.");
             }
             else if (lower == "--active-scan") o.ActiveScan = true;
             else if (lower == "--recon") o.Recon = true;
+            else if (lower == "--whisper") o.OneShotWhisper = true;
             else if (lower == "--whisper-selftest") o.WhisperSelfTest = true;
             else if (lower == "--report-selftest") o.ReportSelfTest = true;
             else if (lower == "--target")
@@ -157,7 +164,29 @@ public class ScanOptions
             }
         }
 
+        if (o.OneShotWhisper)
+        {
+            // O singură comandă: scanare -> triaj -> PoC criptat -> raport.
+            if (!scanSpecified)
+                o.ScanSeconds = 30;
+
+            o.Recon = true;
+            o.WhisperPoc = true;
+            o.WhisperEncryptedOnly = true;
+            o.Report = true;
+        }
+
         return result;
+    }
+
+    /// <summary>Aplică ținta și Model ID-ul rezolvate dintr-un fișier de configurare, dacă nu au fost date explicit.</summary>
+    internal void ApplyResolvedTarget(string mac, int? modelId)
+    {
+        if (string.IsNullOrWhiteSpace(Target))
+            Target = mac;
+
+        if (FastPairModelId is null && modelId is not null)
+            FastPairModelId = modelId;
     }
 
     /// <summary>True daca nu exista tinta sau daca MAC-ul / numele se potrivesc cu tinta.</summary>
@@ -206,6 +235,9 @@ public class ScanOptions
           (implicit)               Scanare pasiva BLE; fara triaj.
           --recon                  Ruleaza triajul pasiv (ReconEngine) si salveaza candidatii.
           --active-scan            Sondeaza GATT tintele (servicii, 0x180A, test 0xFE2C).
+          --whisper                O comanda: scanare + triaj + PoC criptat + raport.
+                                   Ia tinta si Model ID din whisper_targets.json
+                                   (sau dintr-un candidat unic gasit la scanare).
           --whisper-poc            PoC WhisperPair (CVE-2025-36911): Key-based Pairing + raspuns.
 
         Tinta:
@@ -235,6 +267,7 @@ public class ScanOptions
           --whisper-poc=<tinta>    Echivalent cu --target=<tinta> --whisper-poc.
 
         Exemple:
+          dotnet run -- --whisper
           dotnet run -- --help
           dotnet run -- --scan=10 --debug
           dotnet run -- --no-scan --target=2CE2AD64 --recon

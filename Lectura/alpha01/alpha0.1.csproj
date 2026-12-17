@@ -26,6 +26,9 @@
 		<Content Include="Data\fastpair_models.json" Link="fastpair_models.json">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</Content>
+		<Content Include="Data\whisper_targets.json" Link="whisper_targets.json">
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</Content>
 	</ItemGroup>
 
 </Project>

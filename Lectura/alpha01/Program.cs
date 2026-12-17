@@ -56,6 +56,23 @@ public class Program
 
         string baseDir = opts.BaseDirectory;
 
+        // Configurare opțională pentru --whisper: ținta și Model ID din fișier,
+        // nu din argumente lungi. Explicitul --target / --model-id are prioritate.
+        if (opts.OneShotWhisper)
+        {
+            var configured = WhisperTargetConfig.LoadFirst();
+            if (configured is not null)
+            {
+                opts.ApplyResolvedTarget(configured.Mac, configured.ModelId);
+                Console.WriteLine($"[WHISPER] Țintă din whisper_targets.json: {configured.Mac}"
+                                  + (configured.ModelId is int id ? $" | Model ID: {id}" : " | Model ID: auto"));
+            }
+            else
+            {
+                Console.WriteLine("[WHISPER] whisper_targets.json fără intrări; se caută un candidat unic la scanare.");
+            }
+        }
+
         // 1. Verificare dispozitive conectate la laptop -> doar in consola, fara salvare in JSON
         await ConnectedDeviceChecker.CheckAndPrintConnectedAsync();
 
@@ -67,6 +84,27 @@ public class Program
 
         var passiveDetection = new PassiveDetectionService(lookupStore, historyStore);
         var detectedDevices = await passiveDetection.ExecuteAsync(opts);
+
+        // Pentru --whisper, dacă nu avem țintă nici din CLI, nici din config,
+        // o alegem automat doar când triajul găsește exact un candidat.
+        if (opts.OneShotWhisper && string.IsNullOrWhiteSpace(opts.Target))
+        {
+            var earlyRecon = ReconEngine.LoadFromFile(Path.Combine(baseDir, "vulnerabilities.json"));
+            var earlyCandidates = earlyRecon.BuildTargets(detectedDevices)
+                .Where(t => t.Hypotheses.Count > 0)
+                .ToList();
+
+            if (earlyCandidates.Count == 1)
+            {
+                opts.ApplyResolvedTarget(earlyCandidates[0].MacAddress, null);
+                Console.WriteLine($"[WHISPER] Candidat unic la triaj: {opts.Target}");
+            }
+            else
+            {
+                Console.WriteLine($"[WHISPER] {earlyCandidates.Count} candidați la triaj; "
+                                  + "specifică unul în whisper_targets.json sau cu --target.");
+            }
+        }
 
         // Filtrare optionala pe o tinta anume (--connect=<filtru>)
         var filteredDevices = detectedDevices
