@@ -1574,7 +1574,7 @@ Nu mai trebuie repetați `--scan`, `--model-id`, `--whisper-encrypted-only` și 
 2. `whisper_targets.json` (prima intrare validă, cu `mac` și `modelId` opțional).
 3. Dacă nu există fișierul și triajul găsește **exact un** candidat, acela e folosit.
 
-Dacă sunt mai mulți candidați și niciun MAC configurat, unealta afișează contul și nu alege arbitrar.
+Dacă sunt mai mulți candidați și niciun MAC configurat, unealta afișează contul și nu alege arbitrar. În modul `--whisper` nu se rulează PoC pe mai multe ținte: MAC-ul din config trebuie să fie complet (un fragment care se potrivește cu mai multe dispozitive oprește rularea).
 `--whisper-poc` rămâne pentru control manual, pas cu pas.
 
 Exemplu de conținut `whisper_targets.json`:
@@ -3873,6 +3873,24 @@ public class Program
             {
                 // filteredDevices a fost deja filtrat după --target.
                 var pocTargets = filteredDevices;
+
+                // În modul --whisper nu rulăm PoC pe mai multe dispozitive:
+                // ținta din config trebuie să fie MAC complet, altfel oprim.
+                if (opts.OneShotWhisper && pocTargets.Count > 1)
+                {
+                    string exactMac = ScanOptions.NormalizeMac(opts.Target ?? string.Empty);
+                    var exact = pocTargets.Where(d => d.MacAddress == exactMac).Take(1).ToList();
+                    if (exact.Count == 1)
+                    {
+                        pocTargets = exact;
+                    }
+                    else
+                    {
+                        Console.WriteLine($"[WHISPER] '{opts.Target}' se potrivește cu {pocTargets.Count} dispozitive. "
+                                          + "Pune MAC-ul complet în whisper_targets.json sau folosește --target.");
+                        pocTargets = new List<BluetoothDeviceRecord>();
+                    }
+                }
 
                 if (pocTargets.Count == 0)
                 {

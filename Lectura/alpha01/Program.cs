@@ -206,6 +206,24 @@ public class Program
                 // filteredDevices a fost deja filtrat după --target.
                 var pocTargets = filteredDevices;
 
+                // În modul --whisper nu rulăm PoC pe mai multe dispozitive:
+                // ținta din config trebuie să fie MAC complet, altfel oprim.
+                if (opts.OneShotWhisper && pocTargets.Count > 1)
+                {
+                    string exactMac = ScanOptions.NormalizeMac(opts.Target ?? string.Empty);
+                    var exact = pocTargets.Where(d => d.MacAddress == exactMac).Take(1).ToList();
+                    if (exact.Count == 1)
+                    {
+                        pocTargets = exact;
+                    }
+                    else
+                    {
+                        Console.WriteLine($"[WHISPER] '{opts.Target}' se potrivește cu {pocTargets.Count} dispozitive. "
+                                          + "Pune MAC-ul complet în whisper_targets.json sau folosește --target.");
+                        pocTargets = new List<BluetoothDeviceRecord>();
+                    }
+                }
+
                 if (pocTargets.Count == 0)
                 {
                     Console.WriteLine($"[WHISPER-POC] Nicio înregistrare pentru '{opts.Target}'. "
