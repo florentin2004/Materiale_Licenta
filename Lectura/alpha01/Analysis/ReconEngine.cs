@@ -123,6 +123,28 @@ public class ReconEngine
         }
     }
 
+    /// <summary>
+    /// Regula a cărei listă <c>serviceUuidPrefixes</c> acoperă un serviciu GATT.
+    /// Folosită de ActiveGattProber pentru a decide ce servicii sunt sondate prin
+    /// citire neautentificată: lista de servicii rămâne în vulnerabilities.json,
+    /// nu hardcodată în cod. Se ignoră prefixe non-hex (ex. "FastPair_ModelID:").
+    /// </summary>
+    public VulnerabilityRule? FindRuleForServiceUuid(string serviceUuid)
+    {
+        if (string.IsNullOrWhiteSpace(serviceUuid))
+            return null;
+
+        return _rules.FirstOrDefault(rule =>
+            (rule.Signals?.ServiceUuidPrefixes ?? new List<string>()).Any(prefix =>
+                IsUuidPrefix(prefix) &&
+                serviceUuid.Contains(prefix, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private static bool IsUuidPrefix(string prefix) =>
+        !string.IsNullOrWhiteSpace(prefix) &&
+        prefix.Length >= 4 &&
+        prefix.All(c => Uri.IsHexDigit(c) || c == '-');
+
     public List<BluetoothTarget> BuildTargets(IEnumerable<BluetoothDeviceRecord> records)
     {
         var targets = new List<BluetoothTarget>();

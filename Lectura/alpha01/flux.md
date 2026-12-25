@@ -9,7 +9,7 @@
 2. **Încărcare baze de date & istoric (în paralel)**
    - `master_oui.txt` — baza IEEE/Wireshark (~40.765 / ~59.320 prefixe) pentru identificarea producătorului din adresele MAC publice.
    - `company_identifiers.yaml` — registrul oficial Bluetooth SIG (4.071 companii) pentru decodarea *Company ID*-urilor din pachetele BLE.
-   - `vulnerabilities.json` — catalogul extern de reguli (9 reguli, incluzând `WHISPERPAIR-GFPS` / `CVE-2025-36911` cu suport pentru `FastPair_ModelID:` și keyword-ul `Philips`) folosit de motorul de triaj pasiv `ReconEngine`.
+   - `vulnerabilities.json` — catalogul extern de reguli (9 reguli, incluzând `WHISPERPAIR-GFPS` / `CVE-2025-36911` cu suport pentru `FastPair_ModelID:` și keyword-ul `Philips`) folosit atât de motorul de triaj `ReconEngine`, cât și de `ActiveGattProber` pentru alegerea serviciilor sondate.
    - `devices_db.json` — istoricul persistent al dispozitivelor observate anterior. La încărcare, numele vechi cu prefix `LE-` sunt migrate prin `NameHelper.CleanDeviceName`, iar ingestia pasivă aplică aceeași curățare înainte de salvare.
 
 3. **Detecție pasivă & filtrare (`BleAdvertisementScanner` / `PassiveDetectionService`)**
@@ -23,8 +23,8 @@
    - Când rulează împreună cu `--active-scan`, `Program` execută un **al doilea triaj** după sondare, ca `recon_targets.json` să reflecte `GattAccess` și flagul de confirmare actualizate în aceeași sesiune.
 
 5. **Scanare activă / Sondare GATT (`--active-scan`) — integrată**
-   - Modulul `ActiveGattProber.ProbeAsync` deschide conexiuni BLE (`BluetoothLEDevice`), enumeră serviciile GATT (cu retry pe `GetGattServicesAsync`: max. 3 încercări, pauză de 2 secunde), citește *Device Information Service (`0x180A`)* și *Generic Access (`0x1800`)* și, la detectarea serviciului **Google Fast Pair (`0xFE2C`)**, testează **citirea neautentificată** (`ReadValueAsync`) pe caracteristicile cu proprietatea `Read`, fără a forța pairing/bonding sau scrieri distructive.
-   - Dacă citirea neautentificată reușește pe un dispozitiv neîmperecheat (`!record.Security.IsPaired`), adaugă o notă `CRITIC` în `record.Security.AuditNotes` (indicator de configurare slabă / posibilă susceptibilitate la **WhisperPair / CVE-2025-36911**) și setează `Security.FastPairUnauthenticatedReadConfirmed = true`; altfel adaugă o notă `INFO`.
+   - Modulul `ActiveGattProber.ProbeAsync` deschide conexiuni BLE (`BluetoothLEDevice`), enumeră serviciile GATT (cu retry pe `GetGattServicesAsync`: max. 3 încercări, pauză de 2 secunde), citește *Device Information Service (`0x180A`)* și *Generic Access (`0x1800`)* și, doar pentru serviciile care se potrivesc cu `signals.serviceUuidPrefixes` dintr-o regulă (`ReconEngine.FindRuleForServiceUuid`, ex. `0xFE2C` / `WHISPERPAIR-GFPS` sau Airoha RACE), testează **citirea neautentificată** (`ReadValueAsync`) pe caracteristicile cu proprietatea `Read`, fără a forța pairing/bonding sau scrieri distructive.
+   - Fiecare încercare este păstrată în `Security.UnauthenticatedReads` (`GattReadEvidence`: serviciu, caracteristică, regulă, status, valoare text/hex sau protecție). Dacă citirea reușește pe un dispozitiv neîmperecheat (`!record.Security.IsPaired`), valoarea citită devine dovada vizibilă în raport (`Vulnerabilitate Confirmată`, `Fail`), se adaugă o notă `CRITIC` în `AuditNotes` și, pentru regula `WHISPERPAIR-GFPS`, se setează `Security.FastPairUnauthenticatedReadConfirmed = true`. Dacă serverul răspunde cu `InsufficientEncryption` / `InsufficientAuthentication`, raportul marchează `Negativ/Protejat` (`Pass`), fără fals-pozitiv.
    - Sondarea rulează cu `timeoutSeconds: 15` și `maxRetries: 3` pentru conectare (pauză de 3 secunde între încercări); enumerarea serviciilor are propriul retry (3 încercări, pauză de 2 secunde), astfel încât `Unreachable` să nu mai apară imediat după o conectare reușită. În consolă sunt afișate condițiile necesare rezultatelor corecte: ținta nu trebuie să fie conectată la laptop sau la telefon, trebuie să fie în rază (RSSI ideal > -70 dBm) și în mod discoverable dacă e cazul.
    - După sondare, `Program` salvează `devices_db.json` și, dacă `--connect` este activ, rulează al doilea triaj `ReconEngine` pe aceleași obiecte deja actualizate.
    - Atenție: această etapă **nu mai este pasivă** — deschide conexiune BLE către țintă.
@@ -50,16 +50,16 @@
 * **`NameHelper`** (`Utils/NameHelper.cs`): Helper centralizat pentru normalizarea numelor. Elimină prefixul `LE-` adăugat de Windows pentru dispozitivele Dual-Mode și returnează `(fara nume)` pentru șiruri goale. Este folosit de `ConnectedDeviceChecker`, `DeviceHistoryStore` și `ActiveGattProber`, ca numele să fie consecvent în consolă, în `devices_db.json` și în raportul de triaj.
 
 ### Analiză de securitate (Triaj pasiv & Sondare activă)
-* **`ReconEngine`**: Motorul de analiză pasivă. Încarcă regulile din `vulnerabilities.json`, verifică dacă un dispozitiv expune semnale asociate unor CVE-uri cunoscute (UUID-uri de servicii, `FastPair_ModelID:`, Company ID-uri, tipare de nume sau versiuni) și generează lista de ținte candidate în `recon_targets.json`. Model ID-ul rămâne semnal puternic pentru triaj, dar pentru `WHISPERPAIR-GFPS` încrederea urcă la `Probabil` doar când `Security.FastPairUnauthenticatedReadConfirmed` este `true` (dovadă activă), nu pe baza valorii Model ID.
+* **`ReconEngine`**: Motorul de analiză pasivă. Încarcă regulile din `vulnerabilities.json`, verifică dacă un dispozitiv expune semnale asociate unor CVE-uri cunoscute (UUID-uri de servicii, `FastPair_ModelID:`, Company ID-uri, tipare de nume sau versiuni) și generează lista de ținte candidate în `recon_targets.json`. Model ID-ul rămâne semnal puternic pentru triaj, dar pentru `WHISPERPAIR-GFPS` încrederea urcă la `Probabil` doar când `Security.FastPairUnauthenticatedReadConfirmed` este `true` (dovadă activă), nu pe baza valorii Model ID. Prin `FindRuleForServiceUuid`, aceleași reguli decid și ce servicii GATT sunt sondate prin citire neautentificată.
   - **`VulnerabilityRule` / `RuleSignals`**: Modelele care descriu o regulă din `vulnerabilities.json` și condițiile ei de potrivire.
   - **`BluetoothTarget` / `VulnerabilityHypothesis`**: Modelele rezultatului de triaj pentru un dispozitiv și ipoteza de vulnerabilitate (ex. `CVE-2025-36911` / WhisperPair), incluzând încrederea și pașii activi necesari pentru confirmare.
-* **`ActiveGattProber`**: Modulul de sondare activă GATT (pentru `--active-scan`), responsabil de conectarea la țintele BLE conectabile (retry/timeout), enumerarea serviciilor GATT (retry separat pe `GetGattServicesAsync`), extragerea metadatelor hardware/firmware din *Device Information Service (`0x180A`)*, curățarea numelui GATT prin `NameHelper` și testarea citirii neautentificate pe caracteristicile `Read` din serviciul Google Fast Pair (`0xFE2C`). La succes pe un dispozitiv neîmperecheat setează flagul folosit de al doilea triaj.
+* **`ActiveGattProber`**: Modulul de sondare activă GATT (pentru `--active-scan`), responsabil de conectarea la țintele BLE conectabile (retry/timeout), enumerarea serviciilor GATT (retry separat pe `GetGattServicesAsync`), extragerea metadatelor hardware/firmware din *Device Information Service (`0x180A`)*, curățarea numelui GATT prin `NameHelper` și testarea citirii neautentificate pe caracteristicile `Read` ale serviciilor selectate de regulile din `vulnerabilities.json`. La succes pe un dispozitiv neîmperecheat salvează valoarea citită în `UnauthenticatedReads` și setează flagul folosit de al doilea triaj.
 
 ### Modele de date (`BluetoothDeviceRecord` și sub-componentele sale)
 * **`BluetoothDeviceRecord`**: Entitatea centrală salvată în `devices_db.json`, care agregă identitatea de bază (`MacAddress`, `Name`, `Vendor`), metadatele de timp (`FirstSeen`, `LastConnected`, `ConnectionCount`, `LastScanMode`) și sub-obiectele de mai jos:
 * **`PassiveChipsetInfo`**: Date despre controller-ul Bluetooth / Link Manager Protocol (`LmpManufacturerId`, `LmpManufacturerName`, `LmpVersion`, `LmpSubversion`) și identificatorii PnP / Device ID (`DeviceIdSource`, `DeviceIdVendorId`, `DeviceIdVendorName`, `DeviceIdProductId`).
 * **`PassiveHardwareInfo`**: Identificatori hardware Windows (`HardwareIds`) și informații citite activ prin GATT DIS (`GattManufacturerName`, `HardwareRevision`, `FirmwareRevision`).
-* **`PassiveSecurityInfo`**: Postura de securitate și conectivitate. Câmpul tipizat `Transport` (`BluetoothTransport.Unknown` / `BleAdvertising` / `BleConnected` / `BrEdrClassic`) înlocuiește șirul liber anterior; `ConnectionType` este proprietatea derivată afișată în consolă și JSON. Restul câmpurilor: `IsPaired`, `ProtectionLevel`, `GattAccess`, `ExposedServices`, `AuditNotes` și `FastPairUnauthenticatedReadConfirmed` (setat de sonda activă, citit de `ReconEngine`).
+* **`PassiveSecurityInfo`**: Postura de securitate și conectivitate. Câmpul tipizat `Transport` (`BluetoothTransport.Unknown` / `BleAdvertising` / `BleConnected` / `BrEdrClassic`) înlocuiește șirul liber anterior; `ConnectionType` este proprietatea derivată afișată în consolă și JSON. Restul câmpurilor: `IsPaired`, `ProtectionLevel`, `GattAccess`, `ExposedServices`, `AuditNotes`, `UnauthenticatedReads` (`GattReadEvidence` — dovezi ale citirilor neautentificate, cu valoare text/hex sau status de protecție) și `FastPairUnauthenticatedReadConfirmed` (setat de sonda activă, citit de `ReconEngine`).
 * **`PassiveAdvertisementSnapshot`**: Ultimul instantaneu recepționat în pachetele BLE Advertising (`LastAdvertised`, `LastRssi`, `AddressKind`, `Connectable`, `Companies`, `CompanyIds`, `ServiceUuids`).
 
 ---
@@ -81,7 +81,7 @@ Lectura/alpha01/
 ├─ PassiveDetection/
 │  └─ PassiveDetectionService.cs     # watcher BLE, clasificare adresă, FastPair_ModelID
 ├─ ActiveDetection/
-│  └─ ActiveGattProber.cs            # sondare GATT cu retry/timeout + proba 0xFE2C
+│  └─ ActiveGattProber.cs            # sondare GATT cu retry/timeout + citiri pe serviciile din reguli
 ├─ Analysis/
 │  ├─ ReconEngine.cs                 # triaj pasiv pe reguli
 │  └─ vulnerabilities.json           # catalogul de reguli (CVE / CWE)
@@ -105,10 +105,11 @@ flowchart TD
     C -->|advertising + FastPair_ModelID| D[DeviceHistoryStore]
     D -->|devices_db.json| E[ReconEngine]
     R[vulnerabilities.json] --> E
+    R -->|serviceUuidPrefixes| H
     E -->|candidați| F[recon_targets.json]
     F --> G{--active-scan?}
     G -->|da| H[ActiveGattProber: conectare 3 retry + servicii 3 retry]
-    H -->|GattAccess / AuditNotes / FastPairConfirmed| D
+    H -->|GattAccess / AuditNotes / UnauthenticatedReads| D
     H -->|--connect| J[ReconEngine: al doilea triaj]
     J -->|candidați actualizați| F
     G -->|nu| I[Output consolă]
@@ -135,7 +136,17 @@ classDiagram
         +string GattAccess
         +List~string~ ExposedServices
         +List~string~ AuditNotes
+        +List~GattReadEvidence~ UnauthenticatedReads
         +bool FastPairUnauthenticatedReadConfirmed
+    }
+    class GattReadEvidence {
+        +string ServiceUuid
+        +string CharacteristicUuid
+        +string RuleId
+        +string Status
+        +bool Protected
+        +string Value
+        +string ValueHex
     }
     class PassiveAdvertisementSnapshot {
         +DateTime LastAdvertised
@@ -1085,7 +1096,10 @@ public static class KeyBasedPairingProber
                     }
                     catch (Exception ex)
                     {
-                        result.Attempts.Add($"{strategy}: excepție la scriere: {ex.Message}");
+                        string detail = string.IsNullOrWhiteSpace(ex.Message)
+                            ? ex.GetType().Name
+                            : $"{ex.GetType().Name}: {ex.Message}";
+                        result.Attempts.Add($"{strategy}: excepție la scriere: {detail}");
                         continue;
                     }
 
@@ -1495,7 +1509,7 @@ Cheia publică Anti-Spoofing nu poate fi ghicită: `Data/fastpair_models.json` c
 - **sumar** agregat (dispozitive, Pass/Fail/Info, riscuri confirmate);
 - **metadate** (unealtă, versiune schemă, moment UTC, opțiunile rulării).
 
-Verificările includ: descoperire pasivă, acces GATT fără pairing, citire neautentificată Fast Pair, confirmare activă WhisperPair și fiecare ipoteză din `vulnerabilities.json`. `Fail` este rezervat dovezilor active confirmate; ipotezele `Candidat` / `Probabil` rămân `Info` cu severitate medie/ridicată.
+Verificările includ: descoperire pasivă, acces GATT fără pairing, citire neautentificată pe serviciile din reguli (`UNAUTH-GATT-READ`, cu valoarea/hexul citit ca dovadă, sau `Negativ/Protejat` când caracteristica cere criptare), citire neautentificată Fast Pair, confirmare activă WhisperPair și fiecare ipoteză din `vulnerabilities.json`. `Fail` este rezervat dovezilor active confirmate; ipotezele `Candidat` / `Probabil` rămân `Info` cu severitate medie/ridicată.
 
 **CLI:** `--report[=<fișier>]` (implicit `raport.json`) și `--report-selftest` pentru teste deterministe.
 
@@ -1587,6 +1601,16 @@ Exemplu de conținut `whisper_targets.json`:
 }
 ```
 
+### 7.6 PoC (a): citire neautentificată pe servicii din reguli (emulator nRF Connect)
+
+Scop: dovadă vizibilă și reproductibilă, fără pairing, că o caracteristică `Read` poate fi citită fără autentificare pe un serviciu declarat în `vulnerabilities.json`.
+
+- **Emulator (nRF Connect for Mobile → GATT Server):** serviciul `0000FE2C-0000-1000-8000-00805f9b34fb` (regula `WHISPERPAIR-GFPS`) cu o caracteristică `Read`, valoare dummy `TOKEN=DEMO-1234`, fără `Read encrypted` / `Read encrypted MITM`; advertiser `Connectable = ON`. Pentru alte servicii se adaugă prefixul UUID în `signals.serviceUuidPrefixes` al unei reguli — nu e nevoie de cod nou.
+- **Modul vulnerabil:** `Read` simplu → unealta citește valoarea, o afișează în consolă (`Valoare: "TOKEN=DEMO-1234"`), o salvează în `Security.UnauthenticatedReads` și o pune ca dovadă în raport: `UNAUTH-GATT-READ = Fail / Vulnerabilitate Confirmată`.
+- **Modul „patchat” (control negativ):** permisiunea se schimbă în `Read encrypted` → serverul refuză cu `InsufficientEncryption` / `InsufficientAuthentication`, iar raportul marchează `UNAUTH-GATT-READ = Pass / Negativ/Protejat`, fără risc confirmat.
+- **Comandă:** `dotnet run -- --scan=20 --target=<MAC> --recon --active-scan --report`.
+- Sondarea e **read-only**: nu forțează bonding, nu scrie caracteristici, nu modifică starea dispozitivului.
+
 ## COD
 
 "\alpha01\ActiveDetection\ActiveGattProber.cs"
@@ -1607,15 +1631,22 @@ public static class ActiveGattProber
 {
     /// <summary>
     /// Sondează un dispozitiv BLE: enumeră serviciile GATT, citește Generic Access (0x1800)
-    /// și Device Information Service (0x180A), și execută sonda neinvazivă pe serviciul Fast Pair (0xFE2C).
+    /// și Device Information Service (0x180A), apoi testează citirea neautentificată doar pe
+    /// serviciile specificate de regulile din vulnerabilities.json (prin <paramref name="recon"/>).
     /// Include retry logic atât pentru conectare cât și pentru enumerarea serviciilor.
     /// </summary>
-    public static async Task ProbeAsync(BluetoothDeviceRecord record, int timeoutSeconds = 15, int maxRetries = 3, int enumTimeoutSeconds = 15)
+    public static async Task ProbeAsync(
+        BluetoothDeviceRecord record,
+        int timeoutSeconds = 15,
+        int maxRetries = 3,
+        int enumTimeoutSeconds = 15,
+        ReconEngine? recon = null)
     {
         record.Security ??= new PassiveSecurityInfo();
         record.Hardware ??= new PassiveHardwareInfo();
         record.Security.ExposedServices ??= new();
         record.Security.AuditNotes ??= new();
+        record.Security.UnauthenticatedReads ??= new();
 
         if (!ulong.TryParse(record.MacAddress, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ulong btAddress))
         {
@@ -1768,11 +1799,21 @@ public static class ActiveGattProber
                         await ReadDeviceInformationAsync(service, record.Hardware);
                     }
                     // ========================================================
-                    // SONDĂ ACTIVĂ WHISPERPAIR: Serviciul Google Fast Pair (0xFE2C)
+                    // SONDĂ ACTIVĂ CONDUSĂ DE REGULI (vulnerabilities.json)
+                    // Citește caracteristicile Read doar pe serviciile declarate
+                    // în serviceUuidPrefixes; fără scrieri și fără forțare pairing.
                     // ========================================================
-                    else if (uuidStr.Contains("fe2c", StringComparison.OrdinalIgnoreCase))
+                    else
                     {
-                        await ProbeFastPairUnauthenticatedReadAsync(service, record);
+                        var rule = recon?.FindRuleForServiceUuid(uuidStr);
+                        if (rule is null && recon is null &&
+                            uuidStr.Contains("fe2c", StringComparison.OrdinalIgnoreCase))
+                        {
+                            rule = new VulnerabilityRule { Id = "WHISPERPAIR-GFPS" };
+                        }
+
+                        if (rule is not null)
+                            await ProbeRuleServiceUnauthenticatedReadAsync(service, rule, record);
                     }
                 }
             }
@@ -1825,68 +1866,134 @@ public static class ActiveGattProber
     }
 
     /// <summary>
-    /// SONDĂ ACTIVĂ PENTRU WHISPERPAIR (CVE-2025-36911)
-    /// Testează dacă serviciul Google Fast Pair (0xFE2C) poate fi citit fără pairing/bonding.
+    /// SONDĂ ACTIVĂ GHIDATĂ DE REGULĂ
+    /// Testează citirea caracteristicilor Read ale unui serviciu declarat în
+    /// vulnerabilities.json, fără pairing/bonding, și păstrează valoarea citită
+    /// ca dovadă (sau statusul de protecție în cazul modului „patchat”).
     /// </summary>
-    private static async Task ProbeFastPairUnauthenticatedReadAsync(GattDeviceService fastPairService, BluetoothDeviceRecord record)
+    private static async Task ProbeRuleServiceUnauthenticatedReadAsync(
+        GattDeviceService service, VulnerabilityRule rule, BluetoothDeviceRecord record)
     {
-        Console.WriteLine("  -> [!] Serviciu Google Fast Pair (0xFE2C) detectat. Se testează accesul neautentificat...");
+        string serviceUuid = service.Uuid.ToString();
+        Console.WriteLine($"  -> [!] Serviciu din regula {rule.Id} ({serviceUuid}): se testează citirea neautentificată...");
 
-        var charsResult = await fastPairService.GetCharacteristicsAsync(BluetoothCacheMode.Uncached);
+        var charsResult = await service.GetCharacteristicsAsync(BluetoothCacheMode.Uncached);
         if (charsResult.Status != GattCommunicationStatus.Success)
         {
             Console.WriteLine($"  -> Nu s-au putut enumera caracteristicile: {charsResult.Status}");
-            record.Security.AuditNotes.Add($"Fast Pair: enumerare caracteristici eșuată ({charsResult.Status})");
+            record.Security.AuditNotes.Add($"{rule.Id}: enumerare caracteristici eșuată ({charsResult.Status})");
+            record.Security.UnauthenticatedReads.Add(new GattReadEvidence
+            {
+                ServiceUuid = serviceUuid,
+                RuleId = rule.Id,
+                Status = charsResult.Status.ToString(),
+                Protected = true
+            });
             return;
         }
 
         bool unauthenticatedReadSuccess = false;
         string? successfulCharUuid = null;
+        string? successfulValue = null;
+        string? successfulValueHex = null;
+        int readChars = 0;
 
         foreach (var ch in charsResult.Characteristics)
         {
-            if (ch.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Read))
+            if (!ch.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Read))
+                continue;
+
+            readChars++;
+            try
             {
-                try
+                var readResult = await ch.ReadValueAsync(BluetoothCacheMode.Uncached);
+                string status = readResult.Status.ToString();
+                bool ok = readResult.Status == GattCommunicationStatus.Success;
+                string? value = null;
+                string? valueHex = null;
+
+                if (ok && readResult.Value != null)
                 {
-                    var readResult = await ch.ReadValueAsync(BluetoothCacheMode.Uncached);
-                    if (readResult.Status == GattCommunicationStatus.Success)
-                    {
-                        unauthenticatedReadSuccess = true;
-                        successfulCharUuid = ch.Uuid.ToString();
-                        Console.WriteLine($"  -> [!] SUCCES: Citire neautentificată pe caracteristica {ch.Uuid}");
-                        break;
-                    }
-                    else
-                    {
-                        Console.WriteLine($"  -> Citire eșuată pe {ch.Uuid}: {readResult.Status}");
-                    }
+                    byte[] data = readResult.Value.ToArray();
+                    if (data.Length > 128)
+                        data = data.Take(128).ToArray(); // limită dimensiunea dovezii afișate
+                    valueHex = Convert.ToHexString(data);
+                    string text = Encoding.UTF8.GetString(data).TrimEnd('\0').Trim();
+                    if (text.All(c => (c >= 0x20 && c <= 0x7E) || c == '\r' || c == '\n'))
+                        value = text;
                 }
-                catch (Exception ex)
+
+                record.Security.UnauthenticatedReads.Add(new GattReadEvidence
                 {
-                    Console.WriteLine($"  -> Excepție la citirea {ch.Uuid}: {ex.Message}");
+                    ServiceUuid = serviceUuid,
+                    CharacteristicUuid = ch.Uuid.ToString(),
+                    RuleId = rule.Id,
+                    Status = status,
+                    Protected = !ok,
+                    Value = value,
+                    ValueHex = valueHex
+                });
+
+                if (ok)
+                {
+                    unauthenticatedReadSuccess = true;
+                    successfulCharUuid = ch.Uuid.ToString();
+                    successfulValue = value;
+                    successfulValueHex = valueHex;
+                    Console.WriteLine($"  -> [!] SUCCES: Citire neautentificată pe {ch.Uuid}"
+                                      + (value != null ? $" | Valoare: \"{value}\"" : "")
+                                      + (valueHex != null ? $" (hex: {valueHex})" : ""));
+                    break;
                 }
+                else
+                {
+                    Console.WriteLine($"  -> Protejat/refuzat pe {ch.Uuid}: {status}");
+                }
+            }
+            catch (Exception ex)
+            {
+                string status = string.IsNullOrWhiteSpace(ex.Message)
+                    ? ex.GetType().Name
+                    : $"{ex.GetType().Name}: {ex.Message}";
+                record.Security.UnauthenticatedReads.Add(new GattReadEvidence
+                {
+                    ServiceUuid = serviceUuid,
+                    CharacteristicUuid = ch.Uuid.ToString(),
+                    RuleId = rule.Id,
+                    Status = status,
+                    Protected = true
+                });
+                Console.WriteLine($"  -> Excepție la citirea {ch.Uuid}: {status}");
             }
         }
 
+        if (readChars == 0)
+            Console.WriteLine($"  -> Serviciul {serviceUuid} nu expune caracteristici cu proprietatea Read.");
+
         if (unauthenticatedReadSuccess && !record.Security.IsPaired)
         {
+            string proof = successfulValue != null
+                ? $"valoare \"{successfulValue}\""
+                : $"hex {successfulValueHex}";
             record.Security.AuditNotes.Add(
-                $"CRITIC: Serviciu Fast Pair accesibil fără pairing pe caracteristica {successfulCharUuid}. " +
-                $"Dispozitivul este un candidat puternic pentru WhisperPair (CVE-2025-36911).");
-
-            // FLAG pentru ReconEngine: confirmare activă a vulnerabilității
-            record.Security.FastPairUnauthenticatedReadConfirmed = true;
+                $"CRITIC [{rule.Id}]: Citire neautentificată reușită pe {serviceUuid} / {successfulCharUuid} ({proof}), fără pairing/bonding.");
+            if (string.Equals(rule.Id, "WHISPERPAIR-GFPS", StringComparison.OrdinalIgnoreCase))
+            {
+                // FLAG pentru ReconEngine: confirmare activă pe serviciul Fast Pair
+                record.Security.FastPairUnauthenticatedReadConfirmed = true;
+                record.Security.AuditNotes.Add(
+                    "Dispozitivul este un candidat puternic pentru WhisperPair (CVE-2025-36911).");
+            }
         }
         else if (unauthenticatedReadSuccess && record.Security.IsPaired)
         {
             record.Security.AuditNotes.Add(
-                $"INFO: Serviciu Fast Pair accesibil, dar dispozitivul este deja împerecheat (protejat prin bonding).");
+                $"INFO [{rule.Id}]: Serviciu {serviceUuid} accesibil, dar dispozitivul este deja împerecheat (protejat prin bonding).");
         }
-        else
+        else if (readChars > 0)
         {
             record.Security.AuditNotes.Add(
-                "INFO: Serviciu Fast Pair prezent, dar toate caracteristicile necesită autentificare.");
+                $"INFO [{rule.Id}]: Serviciu {serviceUuid} prezent, dar citirea caracteristicilor necesită autentificare.");
         }
     }
 
@@ -2031,6 +2138,28 @@ public class ReconEngine
             return new ReconEngine(new List<VulnerabilityRule>());
         }
     }
+
+    /// <summary>
+    /// Regula a cărei listă <c>serviceUuidPrefixes</c> acoperă un serviciu GATT.
+    /// Folosită de ActiveGattProber pentru a decide ce servicii sunt sondate prin
+    /// citire neautentificată: lista de servicii rămâne în vulnerabilities.json,
+    /// nu hardcodată în cod. Se ignoră prefixe non-hex (ex. "FastPair_ModelID:").
+    /// </summary>
+    public VulnerabilityRule? FindRuleForServiceUuid(string serviceUuid)
+    {
+        if (string.IsNullOrWhiteSpace(serviceUuid))
+            return null;
+
+        return _rules.FirstOrDefault(rule =>
+            (rule.Signals?.ServiceUuidPrefixes ?? new List<string>()).Any(prefix =>
+                IsUuidPrefix(prefix) &&
+                serviceUuid.Contains(prefix, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private static bool IsUuidPrefix(string prefix) =>
+        !string.IsNullOrWhiteSpace(prefix) &&
+        prefix.Length >= 4 &&
+        prefix.All(c => Uri.IsHexDigit(c) || c == '-');
 
     public List<BluetoothTarget> BuildTargets(IEnumerable<BluetoothDeviceRecord> records)
     {
@@ -2920,6 +3049,21 @@ public class PassiveHardwareInfo
     public string? GattManufacturerName { get; set; }
 }
 
+/// <summary>
+/// Dovadă colectată printr-o citire GATT controlată, fără pairing/bonding,
+/// pe un serviciu specificat de o regulă din vulnerabilities.json.
+/// </summary>
+public sealed class GattReadEvidence
+{
+    public string ServiceUuid { get; set; } = string.Empty;
+    public string CharacteristicUuid { get; set; } = string.Empty;
+    public string RuleId { get; set; } = string.Empty;
+    public string Status { get; set; } = string.Empty;
+    public bool Protected { get; set; }
+    public string? Value { get; set; }
+    public string? ValueHex { get; set; }
+}
+
 public class PassiveSecurityInfo
 {
     /// <summary>
@@ -2948,6 +3092,12 @@ public class PassiveSecurityInfo
     public string? GattAccess { get; set; }
     public List<string> ExposedServices { get; set; } = new();
     public List<string> AuditNotes { get; set; } = new();
+
+    /// <summary>
+    /// Rezultatele citirilor neautentificate pe serviciile din reguli
+    /// (valoare text/hex pentru succes, status pentru protecție/refuz).
+    /// </summary>
+    public List<GattReadEvidence> UnauthenticatedReads { get; set; } = new();
 
     /// <summary>
     /// Flag setat de ActiveGattProber când sonda WhisperPair reușește:
@@ -3809,6 +3959,10 @@ public class Program
             Console.WriteLine($"[INFO]   Timeout conectare: {opts.DeviceTimeoutSeconds}s | Timeout enumerare: {opts.EnumTimeoutSeconds}s");
             Console.WriteLine("[INFO] ================================================\n");
 
+            // Sondarea activă folosește aceleași reguli ca triajul: serviciile de citit
+            // sunt cele din vulnerabilities.json, nu UUID-uri hardcodate.
+            var activeRecon = ReconEngine.LoadFromFile(Path.Combine(baseDir, "vulnerabilities.json"));
+
             var activeCandidates = filteredDevices
                 .Where(d => d.Advertisement?.Connectable == true)
                 .ToList();
@@ -3830,7 +3984,8 @@ public class Program
                         device,
                         timeoutSeconds: opts.DeviceTimeoutSeconds,
                         maxRetries: 3,
-                        enumTimeoutSeconds: opts.EnumTimeoutSeconds);
+                        enumTimeoutSeconds: opts.EnumTimeoutSeconds,
+                        recon: activeRecon);
                     device.LastScanMode = "Active";
                     probedCount++;
                 }
@@ -3845,8 +4000,7 @@ public class Program
                 if (opts.Recon && probedCount > 0)
                 {
                     Console.WriteLine("\n[RECON] Rulare triaj actualizat după sondarea activă...");
-                    var reconEngine = ReconEngine.LoadFromFile(Path.Combine(baseDir, "vulnerabilities.json"));
-                    var updatedTargets = reconEngine.BuildTargets(filteredDevices);
+                    var updatedTargets = activeRecon.BuildTargets(filteredDevices);
                     ReconEngine.PrintTriageSummary(updatedTargets);
 
                     string targetsPath = Path.Combine(baseDir, "recon_targets.json");
@@ -4168,6 +4322,10 @@ public static class ReportEngine
         // Acces GATT fără pairing.
         string? gatt = rec.Security?.GattAccess;
         bool paired = rec.Security?.IsPaired ?? false;
+        var successfulReads = (rec.Security?.UnauthenticatedReads ?? new List<GattReadEvidence>())
+            .Where(r => !r.Protected &&
+                        string.Equals(r.Status, "Success", StringComparison.OrdinalIgnoreCase))
+            .ToList();
         if (string.Equals(gatt, "Success", StringComparison.OrdinalIgnoreCase) && !paired)
         {
             checks.Add(new ReportCheck
@@ -4214,18 +4372,59 @@ public static class ReportEngine
             });
         }
 
+        // Dovada vizibilă a citirii neautentificate pe serviciile declarate în reguli.
+        var allReads = rec.Security?.UnauthenticatedReads ?? new List<GattReadEvidence>();
+        if (successfulReads.Count > 0 && !paired)
+        {
+            checks.Add(new ReportCheck
+            {
+                Id = "UNAUTH-GATT-READ",
+                Title = "Vulnerabilitate Confirmată: citire neautentificată",
+                Status = CheckStatus.Fail,
+                Severity = "High",
+                Evidence = string.Join(" | ", successfulReads.Select(FormatReadEvidence)),
+                Remediation = "Impune bonding/criptare sau permisiune de citire autentificată pe caracteristicile serviciilor expuse."
+            });
+        }
+        else if (allReads.Count > 0)
+        {
+            checks.Add(new ReportCheck
+            {
+                Id = "UNAUTH-GATT-READ",
+                Title = "Negativ/Protejat: citire neautentificată",
+                Status = CheckStatus.Pass,
+                Severity = "Info",
+                Evidence = string.Join(" | ", allReads.Select(r =>
+                    $"regulă {r.RuleId}, serviciu {r.ServiceUuid}, caracteristică {r.CharacteristicUuid}: {r.Status}"))
+            });
+        }
+        else if (rec.LastScanMode.Contains("Active", StringComparison.OrdinalIgnoreCase))
+        {
+            checks.Add(new ReportCheck
+            {
+                Id = "UNAUTH-GATT-READ",
+                Title = "Citire servicii din reguli",
+                Status = CheckStatus.Info,
+                Severity = "Info",
+                Evidence = "Sondare activă efectuată, dar niciun serviciu din vulnerabilities.json nu a expus caracteristici Read."
+            });
+        }
+
         // Citire neautentificată pe serviciul Fast Pair.
         bool hasFastPair = target.ServiceUuids.Any(u =>
             u.Contains("fe2c", StringComparison.OrdinalIgnoreCase));
         if (rec.Security?.FastPairUnauthenticatedReadConfirmed == true)
         {
+            var fpProof = successfulReads.FirstOrDefault(r =>
+                r.ServiceUuid.Contains("fe2c", StringComparison.OrdinalIgnoreCase));
             checks.Add(new ReportCheck
             {
                 Id = "FASTPAIR-UNAUTH-READ",
                 Title = "Fast Pair accesibil fără autentificare",
                 Status = CheckStatus.Fail,
                 Severity = "High",
-                Evidence = "Citire reușită pe serviciul 0xFE2C fără pairing.",
+                Evidence = "Citire reușită pe serviciul 0xFE2C fără pairing."
+                           + (fpProof is not null ? $" Dovadă: {FormatReadEvidence(fpProof)}" : string.Empty),
                 Remediation = "Cere bonding înainte de expunerea serviciului Fast Pair."
             });
         }
@@ -4356,6 +4555,27 @@ public static class ReportEngine
             };
         }
 
+        var successfulReads = (rec.Security?.UnauthenticatedReads ?? new List<GattReadEvidence>())
+            .Where(r => !r.Protected &&
+                        string.Equals(r.Status, "Success", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (successfulReads.Count > 0 && !(rec.Security?.IsPaired ?? false))
+        {
+            foreach (var read in successfulReads)
+            {
+                yield return new ReportRisk
+                {
+                    Id = $"UNAUTH-GATT-READ-{read.RuleId}",
+                    Title = "Citire neautentificată confirmată pe serviciu din reguli",
+                    Severity = "High",
+                    Confidence = "Confirmat",
+                    Confirmed = true,
+                    Signals = new List<string> { FormatReadEvidence(read) },
+                    Remediation = "Impune bonding/criptare sau permisiune de citire autentificată pe caracteristicile expuse."
+                };
+            }
+        }
+
         if (rec.Security != null &&
             string.Equals(rec.Security.GattAccess, "Success", StringComparison.OrdinalIgnoreCase) &&
             !rec.Security.IsPaired)
@@ -4373,6 +4593,15 @@ public static class ReportEngine
         }
     }
 
+    private static string FormatReadEvidence(GattReadEvidence evidence)
+    {
+        string proof = evidence.Value != null
+            ? $"\"{evidence.Value}\""
+            : (evidence.ValueHex != null ? $"hex {evidence.ValueHex}" : "fără valoare");
+        return $"regulă {evidence.RuleId}, serviciu {evidence.ServiceUuid}, " +
+               $"caracteristică {evidence.CharacteristicUuid} => {proof} (status: {evidence.Status})";
+    }
+
     private static string SeverityFor(TriageConfidence confidence) => confidence switch
     {
         TriageConfidence.Probabil => "High",
@@ -4387,6 +4616,7 @@ public static class ReportEngine
 ```csharp
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 
@@ -4425,6 +4655,16 @@ public static class ReportSelfTest
             }
         };
         record.Security.ExposedServices.Add("0000fe2c-0000-1000-8000-00805f9b34fb");
+        record.Security.UnauthenticatedReads.Add(new GattReadEvidence
+        {
+            ServiceUuid = "0000fe2c-0000-1000-8000-00805f9b34fb",
+            CharacteristicUuid = "0000fe2c-0000-1000-8000-00805f9b34fb-1233",
+            RuleId = "WHISPERPAIR-GFPS",
+            Status = "Success",
+            Protected = false,
+            Value = "TOKEN=DEMO-1234",
+            ValueHex = "544F4B454E3D44454D4F2D31323334"
+        });
 
         var recon = new ReconEngine(new List<VulnerabilityRule>());
         var options = ScanOptions.Parse(new[] { "--report" }).Options;
@@ -4443,6 +4683,20 @@ public static class ReportSelfTest
         Check(results, "report.status.mix",
             report.Devices[0].Checks.Any(c => c.Status == CheckStatus.Fail) &&
             report.Devices[0].Checks.Any(c => c.Status == CheckStatus.Info));
+        Check(results, "report.dummy.read.evidence",
+            report.Devices[0].Checks.Any(c =>
+                c.Id == "UNAUTH-GATT-READ" &&
+                c.Status == CheckStatus.Fail &&
+                c.Evidence.Contains("TOKEN=DEMO-1234", StringComparison.Ordinal)));
+        Check(results, "report.fastpair.dummy.value",
+            report.Devices[0].Checks.Any(c =>
+                c.Id == "FASTPAIR-UNAUTH-READ" &&
+                c.Evidence.Contains("TOKEN=DEMO-1234", StringComparison.Ordinal)));
+        Check(results, "report.dummy.read.risk",
+            report.Devices[0].Risks.Any(r =>
+                r.Id == "UNAUTH-GATT-READ-WHISPERPAIR-GFPS" &&
+                r.Confirmed &&
+                r.Signals.Any(s => s.Contains("TOKEN=DEMO-1234", StringComparison.Ordinal))));
 
         string json = JsonSerializer.Serialize(report);
         using var doc = JsonDocument.Parse(json);
@@ -4459,6 +4713,48 @@ public static class ReportSelfTest
         };
         var cleanReport = ReportEngine.Build(new[] { clean }, recon, options);
         Check(results, "report.clean.no.fail", cleanReport.Summary.Fail == 0);
+
+        // Modul „patchat”: caracteristica cere criptare, deci raportul e Negativ/Protejat.
+        var protectedDevice = new BluetoothDeviceRecord
+        {
+            MacAddress = "112233445566",
+            Name = "Protected Device",
+            LastScanMode = "Active",
+            Security = new PassiveSecurityInfo
+            {
+                IsPaired = false,
+                GattAccess = "InsufficientEncryption",
+                UnauthenticatedReads = new List<GattReadEvidence>
+                {
+                    new()
+                    {
+                        ServiceUuid = "0000fe2c-0000-1000-8000-00805f9b34fb",
+                        CharacteristicUuid = "0000fe2c-0000-1000-8000-00805f9b34fb-1233",
+                        RuleId = "WHISPERPAIR-GFPS",
+                        Status = "InsufficientEncryption",
+                        Protected = true
+                    }
+                }
+            }
+        };
+        var protectedReport = ReportEngine.Build(new[] { protectedDevice }, recon, options);
+        Check(results, "report.protected.pass",
+            protectedReport.Devices[0].Checks.Any(c =>
+                c.Id == "UNAUTH-GATT-READ" &&
+                c.Status == CheckStatus.Pass &&
+                c.Title.Contains("Negativ/Protejat", StringComparison.Ordinal)));
+        Check(results, "report.protected.no.confirmed.read",
+            !protectedReport.Devices[0].Risks.Any(r => r.Id.StartsWith("UNAUTH-GATT-READ-", StringComparison.Ordinal)));
+
+        // Regulile din vulnerabilities.json decid ce servicii sunt sondate.
+        var rules = ReconEngine.LoadFromFile(
+            Path.Combine(AppContext.BaseDirectory, "vulnerabilities.json"));
+        Check(results, "rules.fastpair.service",
+            rules.FindRuleForServiceUuid("0000fe2c-0000-1000-8000-00805f9b34fb")?.Id == "WHISPERPAIR-GFPS");
+        Check(results, "rules.airoha.service",
+            rules.FindRuleForServiceUuid("5052494d-2dab-0341-6972-6f6861424c45")?.Id == "AIROHA-RACE-2025");
+        Check(results, "rules.unlisted.service",
+            rules.FindRuleForServiceUuid("12345678-1234-5678-1234-56789abcdef0") is null);
 
         return results;
     }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 
@@ -38,6 +39,16 @@ public static class ReportSelfTest
             }
         };
         record.Security.ExposedServices.Add("0000fe2c-0000-1000-8000-00805f9b34fb");
+        record.Security.UnauthenticatedReads.Add(new GattReadEvidence
+        {
+            ServiceUuid = "0000fe2c-0000-1000-8000-00805f9b34fb",
+            CharacteristicUuid = "0000fe2c-0000-1000-8000-00805f9b34fb-1233",
+            RuleId = "WHISPERPAIR-GFPS",
+            Status = "Success",
+            Protected = false,
+            Value = "TOKEN=DEMO-1234",
+            ValueHex = "544F4B454E3D44454D4F2D31323334"
+        });
 
         var recon = new ReconEngine(new List<VulnerabilityRule>());
         var options = ScanOptions.Parse(new[] { "--report" }).Options;
@@ -56,6 +67,20 @@ public static class ReportSelfTest
         Check(results, "report.status.mix",
             report.Devices[0].Checks.Any(c => c.Status == CheckStatus.Fail) &&
             report.Devices[0].Checks.Any(c => c.Status == CheckStatus.Info));
+        Check(results, "report.dummy.read.evidence",
+            report.Devices[0].Checks.Any(c =>
+                c.Id == "UNAUTH-GATT-READ" &&
+                c.Status == CheckStatus.Fail &&
+                c.Evidence.Contains("TOKEN=DEMO-1234", StringComparison.Ordinal)));
+        Check(results, "report.fastpair.dummy.value",
+            report.Devices[0].Checks.Any(c =>
+                c.Id == "FASTPAIR-UNAUTH-READ" &&
+                c.Evidence.Contains("TOKEN=DEMO-1234", StringComparison.Ordinal)));
+        Check(results, "report.dummy.read.risk",
+            report.Devices[0].Risks.Any(r =>
+                r.Id == "UNAUTH-GATT-READ-WHISPERPAIR-GFPS" &&
+                r.Confirmed &&
+                r.Signals.Any(s => s.Contains("TOKEN=DEMO-1234", StringComparison.Ordinal))));
 
         string json = JsonSerializer.Serialize(report);
         using var doc = JsonDocument.Parse(json);
@@ -72,6 +97,48 @@ public static class ReportSelfTest
         };
         var cleanReport = ReportEngine.Build(new[] { clean }, recon, options);
         Check(results, "report.clean.no.fail", cleanReport.Summary.Fail == 0);
+
+        // Modul „patchat”: caracteristica cere criptare, deci raportul e Negativ/Protejat.
+        var protectedDevice = new BluetoothDeviceRecord
+        {
+            MacAddress = "112233445566",
+            Name = "Protected Device",
+            LastScanMode = "Active",
+            Security = new PassiveSecurityInfo
+            {
+                IsPaired = false,
+                GattAccess = "InsufficientEncryption",
+                UnauthenticatedReads = new List<GattReadEvidence>
+                {
+                    new()
+                    {
+                        ServiceUuid = "0000fe2c-0000-1000-8000-00805f9b34fb",
+                        CharacteristicUuid = "0000fe2c-0000-1000-8000-00805f9b34fb-1233",
+                        RuleId = "WHISPERPAIR-GFPS",
+                        Status = "InsufficientEncryption",
+                        Protected = true
+                    }
+                }
+            }
+        };
+        var protectedReport = ReportEngine.Build(new[] { protectedDevice }, recon, options);
+        Check(results, "report.protected.pass",
+            protectedReport.Devices[0].Checks.Any(c =>
+                c.Id == "UNAUTH-GATT-READ" &&
+                c.Status == CheckStatus.Pass &&
+                c.Title.Contains("Negativ/Protejat", StringComparison.Ordinal)));
+        Check(results, "report.protected.no.confirmed.read",
+            !protectedReport.Devices[0].Risks.Any(r => r.Id.StartsWith("UNAUTH-GATT-READ-", StringComparison.Ordinal)));
+
+        // Regulile din vulnerabilities.json decid ce servicii sunt sondate.
+        var rules = ReconEngine.LoadFromFile(
+            Path.Combine(AppContext.BaseDirectory, "vulnerabilities.json"));
+        Check(results, "rules.fastpair.service",
+            rules.FindRuleForServiceUuid("0000fe2c-0000-1000-8000-00805f9b34fb")?.Id == "WHISPERPAIR-GFPS");
+        Check(results, "rules.airoha.service",
+            rules.FindRuleForServiceUuid("5052494d-2dab-0341-6972-6f6861424c45")?.Id == "AIROHA-RACE-2025");
+        Check(results, "rules.unlisted.service",
+            rules.FindRuleForServiceUuid("12345678-1234-5678-1234-56789abcdef0") is null);
 
         return results;
     }

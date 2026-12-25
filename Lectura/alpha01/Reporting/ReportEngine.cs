@@ -197,6 +197,10 @@ public static class ReportEngine
         // Acces GATT fără pairing.
         string? gatt = rec.Security?.GattAccess;
         bool paired = rec.Security?.IsPaired ?? false;
+        var successfulReads = (rec.Security?.UnauthenticatedReads ?? new List<GattReadEvidence>())
+            .Where(r => !r.Protected &&
+                        string.Equals(r.Status, "Success", StringComparison.OrdinalIgnoreCase))
+            .ToList();
         if (string.Equals(gatt, "Success", StringComparison.OrdinalIgnoreCase) && !paired)
         {
             checks.Add(new ReportCheck
@@ -243,18 +247,59 @@ public static class ReportEngine
             });
         }
 
+        // Dovada vizibilă a citirii neautentificate pe serviciile declarate în reguli.
+        var allReads = rec.Security?.UnauthenticatedReads ?? new List<GattReadEvidence>();
+        if (successfulReads.Count > 0 && !paired)
+        {
+            checks.Add(new ReportCheck
+            {
+                Id = "UNAUTH-GATT-READ",
+                Title = "Vulnerabilitate Confirmată: citire neautentificată",
+                Status = CheckStatus.Fail,
+                Severity = "High",
+                Evidence = string.Join(" | ", successfulReads.Select(FormatReadEvidence)),
+                Remediation = "Impune bonding/criptare sau permisiune de citire autentificată pe caracteristicile serviciilor expuse."
+            });
+        }
+        else if (allReads.Count > 0)
+        {
+            checks.Add(new ReportCheck
+            {
+                Id = "UNAUTH-GATT-READ",
+                Title = "Negativ/Protejat: citire neautentificată",
+                Status = CheckStatus.Pass,
+                Severity = "Info",
+                Evidence = string.Join(" | ", allReads.Select(r =>
+                    $"regulă {r.RuleId}, serviciu {r.ServiceUuid}, caracteristică {r.CharacteristicUuid}: {r.Status}"))
+            });
+        }
+        else if (rec.LastScanMode.Contains("Active", StringComparison.OrdinalIgnoreCase))
+        {
+            checks.Add(new ReportCheck
+            {
+                Id = "UNAUTH-GATT-READ",
+                Title = "Citire servicii din reguli",
+                Status = CheckStatus.Info,
+                Severity = "Info",
+                Evidence = "Sondare activă efectuată, dar niciun serviciu din vulnerabilities.json nu a expus caracteristici Read."
+            });
+        }
+
         // Citire neautentificată pe serviciul Fast Pair.
         bool hasFastPair = target.ServiceUuids.Any(u =>
             u.Contains("fe2c", StringComparison.OrdinalIgnoreCase));
         if (rec.Security?.FastPairUnauthenticatedReadConfirmed == true)
         {
+            var fpProof = successfulReads.FirstOrDefault(r =>
+                r.ServiceUuid.Contains("fe2c", StringComparison.OrdinalIgnoreCase));
             checks.Add(new ReportCheck
             {
                 Id = "FASTPAIR-UNAUTH-READ",
                 Title = "Fast Pair accesibil fără autentificare",
                 Status = CheckStatus.Fail,
                 Severity = "High",
-                Evidence = "Citire reușită pe serviciul 0xFE2C fără pairing.",
+                Evidence = "Citire reușită pe serviciul 0xFE2C fără pairing."
+                           + (fpProof is not null ? $" Dovadă: {FormatReadEvidence(fpProof)}" : string.Empty),
                 Remediation = "Cere bonding înainte de expunerea serviciului Fast Pair."
             });
         }
@@ -385,6 +430,27 @@ public static class ReportEngine
             };
         }
 
+        var successfulReads = (rec.Security?.UnauthenticatedReads ?? new List<GattReadEvidence>())
+            .Where(r => !r.Protected &&
+                        string.Equals(r.Status, "Success", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (successfulReads.Count > 0 && !(rec.Security?.IsPaired ?? false))
+        {
+            foreach (var read in successfulReads)
+            {
+                yield return new ReportRisk
+                {
+                    Id = $"UNAUTH-GATT-READ-{read.RuleId}",
+                    Title = "Citire neautentificată confirmată pe serviciu din reguli",
+                    Severity = "High",
+                    Confidence = "Confirmat",
+                    Confirmed = true,
+                    Signals = new List<string> { FormatReadEvidence(read) },
+                    Remediation = "Impune bonding/criptare sau permisiune de citire autentificată pe caracteristicile expuse."
+                };
+            }
+        }
+
         if (rec.Security != null &&
             string.Equals(rec.Security.GattAccess, "Success", StringComparison.OrdinalIgnoreCase) &&
             !rec.Security.IsPaired)
@@ -400,6 +466,15 @@ public static class ReportEngine
                 Remediation = "Restrânge accesul GATT prin bonding/criptare."
             };
         }
+    }
+
+    private static string FormatReadEvidence(GattReadEvidence evidence)
+    {
+        string proof = evidence.Value != null
+            ? $"\"{evidence.Value}\""
+            : (evidence.ValueHex != null ? $"hex {evidence.ValueHex}" : "fără valoare");
+        return $"regulă {evidence.RuleId}, serviciu {evidence.ServiceUuid}, " +
+               $"caracteristică {evidence.CharacteristicUuid} => {proof} (status: {evidence.Status})";
     }
 
     private static string SeverityFor(TriageConfidence confidence) => confidence switch

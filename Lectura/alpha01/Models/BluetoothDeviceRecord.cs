@@ -63,6 +63,21 @@ public class PassiveHardwareInfo
     public string? GattManufacturerName { get; set; }
 }
 
+/// <summary>
+/// Dovadă colectată printr-o citire GATT controlată, fără pairing/bonding,
+/// pe un serviciu specificat de o regulă din vulnerabilities.json.
+/// </summary>
+public sealed class GattReadEvidence
+{
+    public string ServiceUuid { get; set; } = string.Empty;
+    public string CharacteristicUuid { get; set; } = string.Empty;
+    public string RuleId { get; set; } = string.Empty;
+    public string Status { get; set; } = string.Empty;
+    public bool Protected { get; set; }
+    public string? Value { get; set; }
+    public string? ValueHex { get; set; }
+}
+
 public class PassiveSecurityInfo
 {
     /// <summary>
@@ -91,6 +106,12 @@ public class PassiveSecurityInfo
     public string? GattAccess { get; set; }
     public List<string> ExposedServices { get; set; } = new();
     public List<string> AuditNotes { get; set; } = new();
+
+    /// <summary>
+    /// Rezultatele citirilor neautentificate pe serviciile din reguli
+    /// (valoare text/hex pentru succes, status pentru protecție/refuz).
+    /// </summary>
+    public List<GattReadEvidence> UnauthenticatedReads { get; set; } = new();
 
     /// <summary>
     /// Flag setat de ActiveGattProber când sonda WhisperPair reușește:

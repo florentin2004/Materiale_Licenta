@@ -444,7 +444,10 @@ public static class KeyBasedPairingProber
                     }
                     catch (Exception ex)
                     {
-                        result.Attempts.Add($"{strategy}: excepție la scriere: {ex.Message}");
+                        string detail = string.IsNullOrWhiteSpace(ex.Message)
+                            ? ex.GetType().Name
+                            : $"{ex.GetType().Name}: {ex.Message}";
+                        result.Attempts.Add($"{strategy}: excepție la scriere: {detail}");
                         continue;
                     }
 

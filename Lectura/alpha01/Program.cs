@@ -141,6 +141,10 @@ public class Program
             Console.WriteLine($"[INFO]   Timeout conectare: {opts.DeviceTimeoutSeconds}s | Timeout enumerare: {opts.EnumTimeoutSeconds}s");
             Console.WriteLine("[INFO] ================================================\n");
 
+            // Sondarea activă folosește aceleași reguli ca triajul: serviciile de citit
+            // sunt cele din vulnerabilities.json, nu UUID-uri hardcodate.
+            var activeRecon = ReconEngine.LoadFromFile(Path.Combine(baseDir, "vulnerabilities.json"));
+
             var activeCandidates = filteredDevices
                 .Where(d => d.Advertisement?.Connectable == true)
                 .ToList();
@@ -162,7 +166,8 @@ public class Program
                         device,
                         timeoutSeconds: opts.DeviceTimeoutSeconds,
                         maxRetries: 3,
-                        enumTimeoutSeconds: opts.EnumTimeoutSeconds);
+                        enumTimeoutSeconds: opts.EnumTimeoutSeconds,
+                        recon: activeRecon);
                     device.LastScanMode = "Active";
                     probedCount++;
                 }
@@ -177,8 +182,7 @@ public class Program
                 if (opts.Recon && probedCount > 0)
                 {
                     Console.WriteLine("\n[RECON] Rulare triaj actualizat după sondarea activă...");
-                    var reconEngine = ReconEngine.LoadFromFile(Path.Combine(baseDir, "vulnerabilities.json"));
-                    var updatedTargets = reconEngine.BuildTargets(filteredDevices);
+                    var updatedTargets = activeRecon.BuildTargets(filteredDevices);
                     ReconEngine.PrintTriageSummary(updatedTargets);
 
                     string targetsPath = Path.Combine(baseDir, "recon_targets.json");
