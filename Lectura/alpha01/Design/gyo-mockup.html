@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GYO — BR/EDR &amp; BLE Vulnerability Auditor (WPF .NET 10 Design Spec)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <style>
+    /* =====================================================================
+       GYO WPF DESIGN TOKENS -> ResourceDictionary (Theme.xaml)
+       Cyan (#22d3ee) = BLE | Amber (#f59e0b) = BR/EDR | Pass/Info/Fail
+       ===================================================================== */
+    :root {
+      --bg-canvas: #0b0f17;
+      --bg-surface: #111827;
+      --bg-surface-elevated: #172033;
+      --bg-terminal: #070a10;
+      --border-subtle: #1f2937;
+      --border-strong: #374151;
+
+      --text-primary: #f3f4f6;
+      --text-secondary: #9ca3af;
+      --text-muted: #6b7280;
+
+      --accent-ble: #22d3ee;
+      --accent-bredr: #f59e0b;
+
+      --sev-pass: #10b981;
+      --sev-pass-dim: rgba(16, 185, 129, 0.14);
+      --sev-info: #eab308;
+      --sev-info-dim: rgba(234, 179, 8, 0.14);
+      --sev-fail: #ef4444;
+      --sev-fail-dim: rgba(239, 68, 68, 0.15);
+
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-mono: 'JetBrains Mono', 'Consolas', 'Courier New', monospace;
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+    .font-mono-tech { font-family: var(--font-mono); }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: var(--bg-canvas); }
+    ::-webkit-scrollbar-thumb { background: #273244; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #374151; }
+
+    @keyframes radar-ping {
+      0% { transform: scale(0.55); opacity: 0.75; }
+      100% { transform: scale(1.85); opacity: 0; }
+    }
+    .radar-ring { animation: radar-ping 2.6s cubic-bezier(0, 0.2, 0.8, 1) infinite; }
+    .radar-ring-delay-1 { animation-delay: 0.85s; }
+    .radar-ring-delay-2 { animation-delay: 1.7s; }
+
+    @keyframes radar-sweep {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .radar-sweep-arm { transform-origin: center; animation: radar-sweep 3.2s linear infinite; }
+
+    @keyframes dash-flow-right { to { stroke-dashoffset: -28; } }
+    @keyframes dash-flow-left { to { stroke-dashoffset: 28; } }
+    .link-dash-tx { animation: dash-flow-right 1.1s linear infinite; }
+    .link-dash-rx { animation: dash-flow-left 1.1s linear infinite; }
+
+    @keyframes status-pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+    .dot-pulse { animation: status-pulse 1.6s ease-in-out infinite; }
+
+    .stage-hidden { display: none !important; }
+
+    .device-card {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .device-card:hover { background-color: var(--bg-surface-elevated); border-color: var(--border-strong); }
+    .device-card.selected-ble {
+      background-color: #10202b;
+      border-color: var(--accent-ble);
+      box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.25);
+    }
+    .device-card.selected-bredr {
+      background-color: #211b10;
+      border-color: var(--accent-bredr);
+      box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.25);
+    }
+
+    .spec-drawer { transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1); }
+    .spec-drawer.closed { transform: translateX(100%); }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col overflow-x-hidden">
+
+  <!-- TOP HEADER BAR -->
+  <header class="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur px-4 py-2.5">
+    <div class="max-w-[1640px] mx-auto flex flex-wrap items-center justify-between gap-3">
+
+      <!-- Brand: GYO -->
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg flex items-center justify-center bg-[#0d1f2d] border border-cyan-500/35 text-[var(--accent-ble)] shrink-0">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M12 2l7 4v6c0 5-3.5 9-7 10-3.5-1-7-5-7-10V6l7-4z"/>
+            <path d="M10 9l4 4-2 2V7l2 2-4 4"/>
+          </svg>
+        </div>
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-sm sm:text-base font-bold tracking-tight text-white leading-none">GYO</h1>
+            <span class="text-[11px] text-[var(--text-secondary)]">BR/EDR &amp; BLE Vulnerability Auditor</span>
+            <button id="hostConnectedToggle" type="button"
+              class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-mono-tech border border-amber-500/40 bg-amber-500/10 text-[var(--accent-bredr)] hover:bg-amber-500/20 transition-colors"
+              title="Comută starea dispozitivului conectat pe gazdă (ConnectedDeviceChecker)">
+              <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+              <span id="hostConnectedLabel">[BR/EDR] Philips TAT3509</span>
+            </button>
+          </div>
+          <div class="flex items-center gap-2 mt-1">
+            <span id="headerStatusDot" class="w-2 h-2 rounded-full bg-[var(--sev-pass)] dot-pulse"></span>
+            <span id="headerStatusText" class="text-[11px] font-mono-tech text-[var(--text-secondary)]">
+              WinRT Adapter: Gata (devices_db.json: 35)
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- CollectionView Filter + VisualStateManager Switcher + Spec Notes -->
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="inline-flex items-center p-0.5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-subtle)]" role="group" aria-label="Filtru transport">
+          <button type="button" data-filter="ALL" class="filter-btn px-2.5 py-1.5 rounded-md text-xs font-medium bg-[#1f2937] text-white">Toate</button>
+          <button type="button" data-filter="BLE" class="filter-btn px-2.5 py-1.5 rounded-md text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent-ble)]">BLE</button>
+          <button type="button" data-filter="BR/EDR" class="filter-btn px-2.5 py-1.5 rounded-md text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent-bredr)]">BR/EDR</button>
+        </div>
+
+        <div class="inline-flex items-center p-0.5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-subtle)]" role="group" aria-label="Stări VisualStateManager">
+          <button type="button" data-state="scan" class="state-btn px-2.5 py-1.5 rounded-md text-xs font-medium bg-cyan-500/20 text-[var(--accent-ble)] border border-cyan-500/40">1. Idle / Scan</button>
+          <button type="button" data-state="connecting" class="state-btn px-2.5 py-1.5 rounded-md text-xs font-medium text-[var(--text-secondary)] hover:text-white border border-transparent">2. Connecting</button>
+          <button type="button" data-state="findings" class="state-btn px-2.5 py-1.5 rounded-md text-xs font-medium text-[var(--text-secondary)] hover:text-white border border-transparent">3. Findings</button>
+        </div>
+
+        <button id="toggleSpecBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[var(--border-strong)] bg-[var(--bg-surface-elevated)] hover:bg-[#222f46] text-white">
+          <span>WPF Spec &amp; DTO</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- TOP ACTION & PIPELINE BAR (Mapped 1:1 to flux.md CLI flags) -->
+  <section class="border-b border-[var(--border-subtle)] bg-[#0e1522] px-4 py-3">
+    <div class="max-w-[1640px] mx-auto space-y-2.5">
+
+      <!-- Options Row -->
+      <div class="flex flex-wrap items-center gap-2 text-[11px] font-mono-tech">
+        <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+          <span class="text-[var(--text-muted)]">--scan=</span>
+          <input id="optScanSec" type="number" min="1" max="300" value="10" class="w-12 bg-transparent text-white outline-none" />
+          <span class="text-[var(--text-muted)]">s</span>
+        </label>
+        <button id="optNoScanBtn" type="button" class="px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-white">
+          --no-scan: OFF
+        </button>
+
+        <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+          <span class="text-[var(--text-muted)]">--target=</span>
+          <input id="optTarget" type="text" value="2CE2AD64" class="w-24 bg-transparent text-cyan-300 outline-none" />
+        </label>
+
+        <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+          <span class="text-[var(--text-muted)]">--model-id=</span>
+          <input id="optModelId" type="text" value="11125027" class="w-20 bg-transparent text-amber-300 outline-none" />
+        </label>
+
+        <label class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+          <span class="text-[var(--text-muted)]">--timeout=</span>
+          <input id="optTimeout" type="number" min="1" max="120" value="15" class="w-10 bg-transparent text-white outline-none" />
+        </label>
+
+        <label class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+          <span class="text-[var(--text-muted)]">--enum-timeout=</span>
+          <input id="optEnumTimeout" type="number" min="1" max="120" value="15" class="w-10 bg-transparent text-white outline-none" />
+        </label>
+
+        <button id="optEncryptedOnlyBtn" type="button" class="px-2.5 py-1 rounded-lg border border-cyan-500/40 bg-cyan-500/15 text-[var(--accent-ble)]">
+          --whisper-encrypted-only: ON
+        </button>
+
+        <button id="optDebugBtn" type="button" class="px-2.5 py-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-white">
+          --debug: OFF
+        </button>
+      </div>
+
+      <!-- Primary Workflow Buttons Row -->
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btnScanPassive" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500 hover:bg-cyan-400 text-[#06121a] transition-colors">
+          1. Scan Passiv (--scan)
+        </button>
+        <button id="btnRecon" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--bg-surface-elevated)] hover:bg-[#222f46] border border-[var(--border-strong)] text-white transition-colors">
+          2. Recon / Triaj (--recon)
+        </button>
+        <button id="btnActiveGatt" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--bg-surface-elevated)] hover:bg-[#222f46] border border-cyan-500/40 text-cyan-200 transition-colors">
+          3. Active GATT (--active-scan)
+        </button>
+        <button id="btnWhisperOneShot" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-200 transition-colors">
+          4. Whisper One-Shot (--whisper)
+        </button>
+        <button id="btnWhisperPoc" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-500/15 hover:bg-red-500/25 border border-red-500/45 text-red-200 transition-colors">
+          <span>5. Whisper PoC (--whisper-poc)</span>
+          <span class="px-1.5 py-0.2 rounded text-[9.5px] font-mono-tech uppercase bg-red-500/25 text-red-300 border border-red-500/40">OPT-IN</span>
+        </button>
+        <button id="btnReport" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/45 text-emerald-200 transition-colors">
+          6. Raport JSON (--report)
+        </button>
+        <button id="btnSelfTests" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-elevated)] border border-[var(--border-strong)] text-[var(--text-secondary)] hover:text-white transition-colors">
+          7. Self-Tests (29/29 · 9/9)
+        </button>
+      </div>
+
+      <!-- Live CLI Command Preview -->
+      <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-[var(--bg-terminal)] border border-[var(--border-subtle)] text-[11px] font-mono-tech">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="text-emerald-400 shrink-0">PS&gt;</span>
+          <code id="cliPreviewText" class="text-[#e5e7eb] truncate">dotnet run -- --scan=10 --target=2CE2AD64 --recon</code>
+        </div>
+        <span id="doubleTriageBadge" class="text-[10px] px-2 py-0.5 rounded border border-slate-700 text-slate-400 shrink-0">
+          Triaj dublu: în așteptare
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <!-- MAIN APPLICATION SHELL -->
+  <div class="flex-1 max-w-[1640px] w-full mx-auto flex flex-col lg:flex-row min-h-0">
+
+    <!-- LEFT SIDEBAR: BluetoothDeviceRecord Cards (DataTemplate) -->
+    <aside class="w-full lg:w-[350px] xl:w-[380px] shrink-0 border-b lg:border-b-0 lg:border-r border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 flex flex-col">
+      <div class="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between">
+        <div>
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+            Dispozitive Detectate
+          </h2>
+          <p class="text-[11px] font-mono-tech text-[var(--text-muted)] mt-0.5">
+            BluetoothDeviceRecord[] · devices_db.json
+          </p>
+        </div>
+        <span id="deviceCountBadge" class="px-2 py-0.5 rounded-full text-[11px] font-mono-tech font-medium bg-[var(--bg-surface)] border border-[var(--border-strong)] text-white">0</span>
+      </div>
+      <div id="deviceList" class="p-3 space-y-2.5 overflow-y-auto max-h-[340px] lg:max-h-[calc(100vh-250px)]"></div>
+    </aside>
+
+    <!-- MAIN STAGE -->
+    <main class="flex-1 p-4 sm:p-6 overflow-y-auto flex flex-col gap-5">
+
+      <!-- Selected Target Context Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+        <div class="flex items-center gap-3 min-w-0">
+          <div id="targetBadgeIcon" class="w-10 h-10 rounded-lg flex items-center justify-center shrink-0 font-mono-tech text-xs font-bold border">BLE</div>
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 id="targetName" class="text-sm sm:text-base font-semibold text-white truncate">Selectează un dispozitiv</h3>
+              <span id="targetTransportPill" class="px-2 py-0.5 rounded text-[10px] font-mono-tech font-semibold border">--</span>
+              <span id="targetPairedPill" class="px-2 py-0.5 rounded text-[10px] font-mono-tech border">--</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-xs font-mono-tech text-[var(--text-secondary)]">
+              <span id="targetMac">MAC: --</span>
+              <span id="targetRssi">RSSI: -- dBm</span>
+              <span id="targetScanMode">LastScanMode: --</span>
+            </div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="inspectSelectedBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[var(--bg-surface-elevated)] hover:bg-[#222f46] border border-[var(--border-strong)] text-white">
+            Sondă Link →
+          </button>
+        </div>
+      </div>
+
+      <!-- STATE 1: IDLE / SCAN -->
+      <section id="stage-scan" class="flex-1 grid grid-cols-1 xl:grid-cols-12 gap-5">
+        <div class="xl:col-span-7 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-6 flex flex-col items-center justify-center relative overflow-hidden min-h-[380px]">
+          <div class="absolute inset-0 opacity-20 pointer-events-none"
+               style="background-image: linear-gradient(to right, #1f2937 1px, transparent 1px), linear-gradient(to bottom, #1f2937 1px, transparent 1px); background-size: 28px 28px;"></div>
+
+          <div class="relative z-10 flex flex-col items-center w-full">
+            <div class="relative w-52 h-52 flex items-center justify-center mb-5">
+              <div class="absolute inset-0 rounded-full border border-[var(--border-strong)]/60"></div>
+              <div class="absolute inset-7 rounded-full border border-[var(--border-strong)]/50"></div>
+              <div class="absolute inset-14 rounded-full border border-[var(--border-strong)]/40"></div>
+              <div id="radarRing1" class="absolute inset-8 rounded-full border border-cyan-400/50 radar-ring"></div>
+              <div id="radarRing2" class="absolute inset-8 rounded-full border border-cyan-400/40 radar-ring radar-ring-delay-1"></div>
+              <div id="radarRing3" class="absolute inset-8 rounded-full border border-amber-400/35 radar-ring radar-ring-delay-2"></div>
+              <svg id="radarSweep" class="absolute inset-0 w-full h-full radar-sweep-arm" viewBox="0 0 200 200">
+                <defs>
+                  <linearGradient id="sweepGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color="rgba(34,211,238,0)" />
+                    <stop offset="100%" stop-color="rgba(34,211,238,0.32)" />
+                  </linearGradient>
+                </defs>
+                <path d="M100,100 L100,6 A94,94 0 0,1 168,35 Z" fill="url(#sweepGrad)"></path>
+                <line x1="100" y1="100" x2="100" y2="6" stroke="#22d3ee" stroke-width="1.5" stroke-opacity="0.85"></line>
+              </svg>
+              <div class="relative w-16 h-16 rounded-full bg-[var(--bg-canvas)] border-2 border-cyan-400/70 flex items-center justify-center shadow-[0_0_25px_rgba(34,211,238,0.28)]">
+                <span class="font-mono-tech text-xs font-bold text-[var(--accent-ble)]">GYO</span>
+              </div>
+            </div>
+
+            <div class="text-center mb-4">
+              <div id="scanStateTitle" class="text-lg font-semibold text-white">Descoperire Bluetooth Activă</div>
+              <p class="text-xs text-[var(--text-secondary)] mt-1 max-w-md">
+                WinRT watcher pasiv BLE (filtrare RPA/NRPA, extracție <span class="font-mono-tech text-cyan-300">FastPair_ModelID:0xXXXXXX</span>) + inventar gazdă BR/EDR.
+              </p>
+            </div>
+
+            <!-- Host Inventory & DB Counters -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 w-full max-w-xl mb-5">
+              <div class="rounded-lg bg-[var(--bg-canvas)]/90 border border-[var(--border-subtle)] px-3 py-2 text-center">
+                <div class="text-[10px] font-mono-tech uppercase text-[var(--text-muted)]">Istoric DB</div>
+                <div class="text-base font-mono-tech font-semibold text-white">35</div>
+              </div>
+              <div class="rounded-lg bg-[var(--bg-canvas)]/90 border border-cyan-500/30 px-3 py-2 text-center">
+                <div class="text-[10px] font-mono-tech uppercase text-[var(--accent-ble)]">BLE</div>
+                <div id="statBle" class="text-base font-mono-tech font-semibold text-[var(--accent-ble)]">0</div>
+              </div>
+              <div class="rounded-lg bg-[var(--bg-canvas)]/90 border border-amber-500/30 px-3 py-2 text-center">
+                <div class="text-[10px] font-mono-tech uppercase text-[var(--accent-bredr)]">BR/EDR</div>
+                <div id="statBredr" class="text-base font-mono-tech font-semibold text-[var(--accent-bredr)]">0</div>
+              </div>
+              <div class="rounded-lg bg-[var(--bg-canvas)]/90 border border-emerald-500/30 px-3 py-2 text-center">
+                <div class="text-[10px] font-mono-tech uppercase text-[var(--sev-pass)]">Gazdă</div>
+                <div id="statHostConnected" class="text-base font-mono-tech font-semibold text-[var(--sev-pass)]">1</div>
+              </div>
+            </div>
+
+            <button id="startScanBtn" type="button" class="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg text-sm font-semibold bg-cyan-500 hover:bg-cyan-400 text-[#07121a]">
+              <span id="startScanLabel">Pauză Scanare</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Right: Live Mono Event Log -->
+        <div class="xl:col-span-5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex flex-col overflow-hidden min-h-[380px]">
+          <div class="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-cyan-400 dot-pulse"></span>
+              <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">Consolă Pipeline Live</h3>
+            </div>
+            <button id="clearConsoleBtn" type="button" class="text-[10.5px] font-mono-tech text-[var(--text-muted)] hover:text-white">Curăță</button>
+          </div>
+          <div id="scanLogFeed" class="flex-1 p-3.5 bg-[var(--bg-terminal)] font-mono-tech text-[11px] leading-relaxed overflow-y-auto space-y-1.5"></div>
+        </div>
+      </section>
+
+      <!-- STATE 2: CONNECTING (Animated SVG Link + Retry + Whisper Strategies) -->
+      <section id="stage-connecting" class="stage-hidden flex-1 flex flex-col gap-5">
+        <div class="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-5 sm:p-6">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+              <h3 class="text-sm font-semibold text-white">Link Activ, GATT Retry &amp; Handshake WhisperPair</h3>
+              <p class="text-xs text-[var(--text-secondary)] mt-0.5">
+                BLE Advertising → GATT Retry 1/3..3/3 → CCCD Notify → KBP 80B (ECDH P-256 + AES-128-ECB)
+              </p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button id="replayAnimBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium border border-[var(--border-strong)] bg-[var(--bg-canvas)] hover:bg-[var(--bg-surface-elevated)] text-white">
+                Reia Handshake
+              </button>
+              <button id="goToFindingsBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--sev-pass)] hover:bg-emerald-400 text-[#041b13]">
+                Vezi Findings →
+              </button>
+            </div>
+          </div>
+
+          <div class="w-full rounded-xl bg-[var(--bg-terminal)] border border-[var(--border-subtle)] p-4 overflow-hidden">
+            <svg id="linkDiagramSvg" viewBox="0 0 820 205" class="w-full h-auto max-h-[230px]" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <filter id="glowBle" x="-40%" y="-40%" width="180%" height="180%">
+                  <feGaussianBlur stdDeviation="3.5" result="blur"/>
+                  <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+                </filter>
+              </defs>
+              <line x1="170" y1="80" x2="650" y2="80" stroke="#1f2937" stroke-width="2"/>
+              <line x1="170" y1="126" x2="650" y2="126" stroke="#1f2937" stroke-width="2"/>
+              <path id="txPath" d="M 170 80 L 650 80" stroke="#22d3ee" stroke-width="2.5" stroke-dasharray="8 6" class="link-dash-tx" fill="none"/>
+              <path id="rxPath" d="M 650 126 L 170 126" stroke="#22d3ee" stroke-width="2.5" stroke-dasharray="8 6" stroke-opacity="0.7" class="link-dash-rx" fill="none"/>
+              <text x="410" y="66" text-anchor="middle" fill="#9ca3af" font-size="11" font-family="JetBrains Mono, Consolas, monospace">
+                TX: GATT_ENUM / CCCD_NOTIFY / KBP_REQ (80B ECDH+AES) →
+              </text>
+              <text x="410" y="148" text-anchor="middle" fill="#9ca3af" font-size="11" font-family="JetBrains Mono, Consolas, monospace">
+                ← RX: FE2C1233_READ / FE2C1234_NOTIFY / BR_EDR_ADDR
+              </text>
+              <circle r="5.5" fill="#22d3ee" filter="url(#glowBle)" class="packet-dot">
+                <animateMotion dur="2.1s" repeatCount="indefinite" path="M 170 80 L 650 80"/>
+              </circle>
+              <circle r="4" fill="#e0f2fe" class="packet-dot">
+                <animateMotion dur="2.1s" begin="1.05s" repeatCount="indefinite" path="M 170 80 L 650 80"/>
+              </circle>
+              <circle r="5.5" fill="#10b981" filter="url(#glowBle)">
+                <animateMotion dur="2.3s" repeatCount="indefinite" path="M 650 126 L 170 126"/>
+              </circle>
+              <g transform="translate(26, 46)">
+                <rect x="0" y="0" width="144" height="114" rx="12" fill="#111827" stroke="#374151" stroke-width="1.5"/>
+                <text x="72" y="54" text-anchor="middle" fill="#22d3ee" font-size="13" font-weight="700" font-family="JetBrains Mono, monospace">GYO HOST</text>
+                <text x="72" y="76" text-anchor="middle" fill="#f3f4f6" font-size="11" font-family="Inter, sans-serif">WinRT Radio</text>
+                <text x="72" y="94" text-anchor="middle" fill="#6b7280" font-size="9.5" font-family="JetBrains Mono, monospace">Retry 1/3..3/3</text>
+              </g>
+              <g transform="translate(650, 46)">
+                <rect id="svgTargetBox" x="0" y="0" width="144" height="114" rx="12" fill="#111827" stroke="#22d3ee" stroke-width="1.8"/>
+                <text id="svgTargetName" x="72" y="56" text-anchor="middle" fill="#f3f4f6" font-size="11.5" font-weight="600" font-family="Inter, sans-serif">Target</text>
+                <text id="svgTargetMac" x="72" y="78" text-anchor="middle" fill="#9ca3af" font-size="9.5" font-family="JetBrains Mono, monospace">--:--:--:--:--:--</text>
+                <text id="svgTargetMode" x="72" y="96" text-anchor="middle" fill="#22d3ee" font-size="9.5" font-family="JetBrains Mono, monospace">0xFE2C</text>
+              </g>
+            </svg>
+          </div>
+
+          <!-- 4 Pipeline Steps -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-4" id="handshakeSteps">
+            <div class="step-pill rounded-lg border px-3 py-2.5 bg-[var(--bg-canvas)] border-emerald-500/50">
+              <div class="flex justify-between text-[10px] font-mono-tech text-[var(--sev-pass)]"><span>PAS 01</span><span>DONE</span></div>
+              <div class="text-xs font-medium text-white mt-1">BLE Advertising</div>
+            </div>
+            <div class="step-pill rounded-lg border px-3 py-2.5 bg-[var(--bg-canvas)] border-cyan-500/60">
+              <div class="flex justify-between text-[10px] font-mono-tech text-[var(--accent-ble)]"><span>PAS 02</span><span>ACTIVE</span></div>
+              <div class="text-xs font-medium text-white mt-1">GATT Retry 1/3..3/3</div>
+            </div>
+            <div class="step-pill rounded-lg border px-3 py-2.5 bg-[var(--bg-canvas)] border-[var(--border-subtle)]">
+              <div class="flex justify-between text-[10px] font-mono-tech text-[var(--text-muted)]"><span>PAS 03</span><span>PENDING</span></div>
+              <div class="text-xs font-medium text-[var(--text-secondary)] mt-1">CCCD Notify</div>
+            </div>
+            <div class="step-pill rounded-lg border px-3 py-2.5 bg-[var(--bg-canvas)] border-[var(--border-subtle)]">
+              <div class="flex justify-between text-[10px] font-mono-tech text-[var(--text-muted)]"><span>PAS 04</span><span>PENDING</span></div>
+              <div class="text-xs font-medium text-[var(--text-secondary)] mt-1">KBP 80B ECDH+AES</div>
+            </div>
+          </div>
+
+          <!-- 6 WhisperPair Strategies Preview -->
+          <div class="mt-4 pt-4 border-t border-[var(--border-subtle)]">
+            <div class="text-[11px] font-mono-tech uppercase text-[var(--text-muted)] mb-2">
+              Strategii KeyBasedPairingProber (0xFE2C1234)
+            </div>
+            <div class="flex flex-wrap gap-1.5 text-[10.5px] font-mono-tech">
+              <span class="px-2 py-1 rounded bg-cyan-500/15 border border-cyan-500/40 text-cyan-200">1. EncryptedSpec (ECDH+AES)</span>
+              <span class="px-2 py-1 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">2. RawKbp (0x11)</span>
+              <span class="px-2 py-1 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">3. Retroactive (0x0A)</span>
+              <span class="px-2 py-1 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">4. Extended (0x10)</span>
+              <span class="px-2 py-1 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">5. NoFlags (0x00)</span>
+              <span class="px-2 py-1 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-[var(--text-secondary)]">6. InitiateBondingOnly (0x01) + RawWithSeeker</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex flex-col overflow-hidden">
+          <div class="px-4 py-2.5 border-b border-[var(--border-subtle)] flex items-center justify-between">
+            <span class="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">Consolă Pachete &amp; Handshake</span>
+            <span id="consoleTransportLabel" class="text-[11px] font-mono-tech text-[var(--accent-ble)]">BLE / GATT / 0xFE2C</span>
+          </div>
+          <div id="packetTerminal" class="p-4 bg-[var(--bg-terminal)] font-mono-tech text-[11.5px] leading-relaxed overflow-y-auto space-y-1.5 max-h-[220px]"></div>
+        </div>
+      </section>
+
+      <!-- STATE 3: FINDINGS -->
+      <section id="stage-findings" class="stage-hidden flex-1 flex flex-col gap-5">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div class="rounded-xl bg-[var(--bg-surface)] border border-emerald-500/35 p-4">
+            <div class="text-[11px] font-mono-tech uppercase text-[var(--sev-pass)]">Pass</div>
+            <div id="countPass" class="text-2xl font-mono-tech font-bold text-white mt-1">0</div>
+          </div>
+          <div class="rounded-xl bg-[var(--bg-surface)] border border-yellow-500/35 p-4">
+            <div class="text-[11px] font-mono-tech uppercase text-[var(--sev-info)]">Info</div>
+            <div id="countInfo" class="text-2xl font-mono-tech font-bold text-white mt-1">0</div>
+          </div>
+          <div class="rounded-xl bg-[var(--bg-surface)] border border-red-500/35 p-4">
+            <div class="text-[11px] font-mono-tech uppercase text-[var(--sev-fail)]">Fail</div>
+            <div id="countFail" class="text-2xl font-mono-tech font-bold text-white mt-1">0</div>
+          </div>
+          <div class="rounded-xl bg-[var(--bg-surface)] border border-rose-500/35 p-4">
+            <div class="text-[11px] font-mono-tech uppercase text-rose-400">ConfirmedRisks</div>
+            <div id="countConfirmedRisks" class="text-2xl font-mono-tech font-bold text-white mt-1">0</div>
+          </div>
+        </div>
+
+        <!-- ReportCheck[] -->
+        <div class="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] overflow-hidden">
+          <div class="px-4 py-3 border-b border-[var(--border-subtle)] flex items-center justify-between">
+            <div>
+              <h3 class="text-sm font-semibold text-white">Verificări Raport (ReportCheck[])</h3>
+              <p class="text-[11px] font-mono-tech text-[var(--text-muted)]">raport.json · Pass / Info / Fail + GattReadEvidence</p>
+            </div>
+            <span id="reportSummaryPill" class="text-[11px] font-mono-tech px-2.5 py-1 rounded bg-[var(--bg-canvas)] border border-[var(--border-subtle)] text-emerald-300">
+              Dispozitive: 34 · Riscuri confirmate: 0
+            </span>
+          </div>
+          <div id="reportChecksContainer" class="divide-y divide-[var(--border-subtle)]"></div>
+        </div>
+
+        <!-- VulnerabilityHypothesis[] -->
+        <div class="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] overflow-hidden">
+          <div class="px-4 py-3 border-b border-[var(--border-subtle)]">
+            <h3 class="text-sm font-semibold text-white">Ipoteze Vulnerabilități (VulnerabilityHypothesis[])</h3>
+            <p class="text-[11px] font-mono-tech text-[var(--text-muted)]">Candidat / Probabil / NeevaluabilFaraTestActiv</p>
+          </div>
+          <div id="vulnHypothesesContainer" class="p-4 grid grid-cols-1 xl:grid-cols-2 gap-4"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- WPF SPEC & DTO DRAWER -->
+  <aside id="specDrawer" class="spec-drawer closed fixed top-0 right-0 z-50 h-full w-full max-w-md bg-[var(--bg-surface)] border-l border-[var(--border-strong)] shadow-2xl flex flex-col">
+    <div class="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between">
+      <div>
+        <h2 class="text-sm font-semibold text-white">GYO — WPF (.NET 10) Spec &amp; DTO</h2>
+        <p class="text-[11px] font-mono-tech text-[var(--text-muted)]">Design Spec · Fără copiere 1:1</p>
+      </div>
+      <button id="closeSpecBtn" type="button" class="px-2 py-1 rounded text-xs text-[var(--text-secondary)] hover:text-white">✕</button>
+    </div>
+    <div class="p-5 overflow-y-auto space-y-4 text-xs">
+      <div class="p-3 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-subtle)] space-y-1.5 font-mono-tech text-[11px]">
+        <div class="text-cyan-300 font-semibold">CSS → WPF Mapping</div>
+        <div>:root tokens → ResourceDictionary</div>
+        <div>3 stări → VisualStateManager</div>
+        <div>Device card → DataTemplate</div>
+        <div>All/BLE/BR-EDR → CollectionView</div>
+        <div>SVG link → Storyboard + Path</div>
+      </div>
+      <pre class="p-3 rounded-lg bg-[var(--bg-terminal)] border border-[var(--border-subtle)] font-mono-tech text-[10.5px] leading-relaxed text-[#d1d5db] overflow-x-auto">{
+  "BluetoothDeviceRecord": {
+    "Mac": "string", "Name": "string",
+    "Transport": "BLE | BR/EDR", "Rssi": "int",
+    "IsPaired": "bool", "ServiceUuids": "string[]",
+    "LastScanMode": "string"
+  },
+  "ReportCheck": {
+    "Id": "string", "Title": "string",
+    "Status": "Pass | Info | Fail",
+    "Severity": "Pass | Info | Fail",
+    "Evidence": "string", "Remediation": "string"
+  },
+  "VulnerabilityHypothesis": {
+    "RuleId": "string", "Cve": "string",
+    "Name": "string", "Confidence": "number",
+    "MatchedSignals": "string[]"
+  }
+}</pre>
+      <div class="p-3 rounded-lg bg-amber-500/10 border border-amber-500/35 text-[11.5px] text-amber-100">
+        Logica WinRT Bluetooth, GATT și ECDH+AES rămâne exclusiv în C#; UI-ul primește doar DTO-uri sanitizate prin evenimente.
+      </div>
+    </div>
+  </aside>
+  <div id="drawerBackdrop" class="hidden fixed inset-0 z-40 bg-black/50"></div>
+
+  <script>
+    const devices = [
+      {
+        Mac: "F7:C0:2C:E2:AD:64",
+        Name: "Philips TAT3509(BLE)",
+        Transport: "BLE",
+        Rssi: -44,
+        IsPaired: false,
+        ServiceUuids: ["00001800-0000-1000-8000-00805f9b34fb", "0000fe2c-0000-1000-8000-00805f9b34fb", "FastPair_ModelID:0x0A4000"],
+        LastScanMode: "Active"
+      },
+      {
+        Mac: "E3:8A:2C:E2:AD:64",
+        Name: "Philips TAT3509(BLE)",
+        Transport: "BLE",
+        Rssi: -56,
+        IsPaired: false,
+        ServiceUuids: ["0000fe2c-0000-1000-8000-00805f9b34fb", "FastPair_ModelID:0x23C1A9"],
+        LastScanMode: "Active(WhisperPoc)"
+      },
+      {
+        Mac: "18:9C:2C:39:06:3D",
+        Name: "Philips TAT3509",
+        Transport: "BR/EDR",
+        Rssi: -42,
+        IsPaired: true,
+        ServiceUuids: ["00001800-0000-1000-8000-00805f9b34fb", "0000ae00-0000-1000-8000-00805f9b34fb"],
+        LastScanMode: "Active"
+      },
+      {
+        Mac: "D1:8D:72:B9:D9:E9",
+        Name: "Hue Play",
+        Transport: "BLE",
+        Rssi: -93,
+        IsPaired: false,
+        ServiceUuids: ["00001800-0000-1000-8000-00805f9b34fb"],
+        LastScanMode: "Active"
+      },
+      {
+        Mac: "00:A0:50:FC:16:DC",
+        Name: "HwZ_fb013d24fe002b1b1c",
+        Transport: "BLE",
+        Rssi: -98,
+        IsPaired: false,
+        ServiceUuids: ["0000180a-0000-1000-8000-00805f9b34fb"],
+        LastScanMode: "Passive"
+      }
+    ];
+
+    const findingsByMac = {
+      "F7:C0:2C:E2:AD:64": {
+        confirmedRisks: 0,
+        checks: [
+          { Id: "RECON-DISCOVERY", Title: "Dispozitiv observat (Random-Static)", Status: "Info", Severity: "Info", Evidence: "UUID 0xFE2C + FastPair_ModelID:0x0A4000; RSSI -44 dBm.", Remediation: "Monitorizare." },
+          { Id: "FASTPAIR-UNAUTH-READ", Title: "Fast Pair prezent (FE2C1233 Read)", Status: "Pass", Severity: "Pass", Evidence: "Caracteristica fe2c1233-8366-4814-8eb0-01de32100bea citită; fără token expus.", Remediation: "Verifică validarea stării de pairing." },
+          { Id: "WHISPERPAIR-KBP", Title: "WhisperPair EncryptedSpec (25s)", Status: "Pass", Severity: "Pass", Evidence: "Negativ valid în afara pairing mode; pozitiv în control (BR/EDR 18:9C:2C:E2:AD:64).", Remediation: "Păstrează firmware actualizat." }
+        ],
+        hypotheses: [
+          { RuleId: "WHISPERPAIR-GFPS", Cve: "CVE-2025-36911", Name: "WhisperPair (Google Fast Pair Pairing-State Bypass)", Confidence: 68, ConfidenceLabel: "Candidat", MatchedSignals: ["Service UUID: 0000fe2c", "FastPair_ModelID:0x0A4000"] }
+        ]
+      },
+      "00:A0:50:FC:16:DC": {
+        confirmedRisks: 0,
+        checks: [
+          { Id: "GATT-ENUM", Title: "Enumerare GATT (Retry 3/3)", Status: "Info", Severity: "Info", Evidence: "Unreachable la RSSI -98 dBm după 3 încercări.", Remediation: "Apropie ținta (< -70 dBm)." }
+        ],
+        hypotheses: [
+          { RuleId: "CYPRESS-PSOC4-BLE", Cve: "CVE-2025-44557", Name: "Cypress PSoC4 BLE Stack 3.66 Vulnerability", Confidence: 25, ConfidenceLabel: "NeevaluabilFaraTestActiv", MatchedSignals: ["Vendor keyword: Cypress"] },
+          { RuleId: "SWEYNTOOTH-LEGACY-BLE", Cve: "CVE-2019-16336", Name: "SweynTooth BLE Link Layer & SMP", Confidence: 22, ConfidenceLabel: "NeevaluabilFaraTestActiv", MatchedSignals: ["Vendor keyword: Cypress"] }
+        ]
+      }
+    };
+
+    const fallbackFindings = {
+      confirmedRisks: 0,
+      checks: [
+        { Id: "RECON-DISCOVERY", Title: "Dispozitiv observat", Status: "Info", Severity: "Info", Evidence: "Înregistrare prezentă în devices_db.json.", Remediation: "Rulează --active-scan sau --recon." },
+        { Id: "GATT-ACCESS-UNPAIRED", Title: "Postură GATT", Status: "Pass", Severity: "Pass", Evidence: "Fără citiri neautentificate confirmate pe serviciile din reguli.", Remediation: "Nicio acțiune." }
+      ],
+      hypotheses: [
+        { RuleId: "WEAK-PAIRING-OR-OPEN-GATT", Cve: "CWE-287", Name: "Unauthenticated GATT Exposure / Baseline", Confidence: 42, ConfidenceLabel: "Probabil", MatchedSignals: ["BaselineInventory"] }
+      ]
+    };
+
+    let activeFilter = "ALL";
+    let activeState = "scan";
+    let selectedMac = devices[0].Mac;
+    let isScanning = true;
+    let noScanMode = false;
+    let encryptedOnly = true;
+    let debugMode = false;
+    let hostConnected = true;
+
+    const deviceListEl = document.getElementById("deviceList");
+    const scanLogFeed = document.getElementById("scanLogFeed");
+    const packetTerminal = document.getElementById("packetTerminal");
+
+    function appendLog(tag, tagClass, msg) {
+      const ts = new Date().toTimeString().slice(0, 8);
+      const row = document.createElement("div");
+      row.innerHTML = `<span class="text-[var(--text-muted)]">[${ts}]</span> <span class="${tagClass}">${tag}</span> ${msg}`;
+      scanLogFeed.appendChild(row);
+      scanLogFeed.scrollTop = scanLogFeed.scrollHeight;
+    }
+
+    function updateCliPreview() {
+      const scanSec = document.getElementById("optScanSec").value || "10";
+      const target = (document.getElementById("optTarget").value || "").trim();
+      const modelId = (document.getElementById("optModelId").value || "").trim();
+      const timeout = document.getElementById("optTimeout").value || "15";
+      const enumTimeout = document.getElementById("optEnumTimeout").value || "15";
+
+      const parts = ["dotnet run --"];
+      parts.push(noScanMode ? "--no-scan" : `--scan=${scanSec}`);
+      if (target) parts.push(`--target=${target}`);
+      if (modelId) parts.push(`--model-id=${modelId}`);
+      if (timeout !== "15") parts.push(`--timeout=${timeout}`);
+      if (enumTimeout !== "15") parts.push(`--enum-timeout=${enumTimeout}`);
+      if (encryptedOnly) parts.push("--whisper-encrypted-only");
+      if (debugMode) parts.push("--debug");
+      document.getElementById("cliPreviewText").textContent = parts.join(" ");
+    }
+
+    function renderDevices() {
+      const list = activeFilter === "ALL" ? devices : devices.filter(d => d.Transport === activeFilter);
+      document.getElementById("deviceCountBadge").textContent = String(list.length);
+      document.getElementById("statBle").textContent = String(devices.filter(d => d.Transport === "BLE").length);
+      document.getElementById("statBredr").textContent = String(devices.filter(d => d.Transport === "BR/EDR").length);
+      document.getElementById("statHostConnected").textContent = hostConnected ? "1" : "0";
+
+      deviceListEl.innerHTML = list.map(d => {
+        const isBle = d.Transport === "BLE";
+        const sel = d.Mac === selectedMac ? (isBle ? "selected-ble" : "selected-bredr") : "";
+        const badge = isBle
+          ? "text-[#22d3ee] bg-cyan-500/10 border-cyan-500/35"
+          : "text-[#f59e0b] bg-amber-500/10 border-amber-500/35";
+        return `
+          <button type="button" data-mac="${d.Mac}" class="device-card w-full text-left p-3 ${sel}">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-sm font-semibold text-white truncate">${d.Name}</div>
+                <div class="text-[11px] font-mono-tech text-[var(--text-secondary)] mt-0.5">${d.Mac}</div>
+              </div>
+              <span class="px-1.5 py-0.5 rounded text-[10px] font-mono-tech font-semibold border ${badge}">${d.Transport}</span>
+            </div>
+            <div class="flex items-center justify-between mt-2 pt-2 border-t border-[var(--border-subtle)]/70 text-[10.5px] font-mono-tech text-[var(--text-muted)]">
+              <span>${d.Rssi} dBm · UUIDs:${d.ServiceUuids.length}</span>
+              <span class="text-[var(--text-secondary)]">${d.LastScanMode}</span>
+            </div>
+          </button>
+        `;
+      }).join("");
+
+      deviceListEl.querySelectorAll(".device-card").forEach(btn => {
+        btn.addEventListener("click", () => {
+          selectedMac = btn.dataset.mac;
+          renderDevices();
+          updateTargetHeader();
+          updateConnectingPanel();
+          renderFindings();
+        });
+      });
+    }
+
+    function updateTargetHeader() {
+      const d = devices.find(x => x.Mac === selectedMac) || devices[0];
+      const isBle = d.Transport === "BLE";
+      const color = isBle ? "#22d3ee" : "#f59e0b";
+      const badge = document.getElementById("targetBadgeIcon");
+      badge.textContent = isBle ? "BLE" : "BR";
+      badge.style.color = color;
+      badge.style.borderColor = color;
+      badge.style.backgroundColor = isBle ? "rgba(34,211,238,0.12)" : "rgba(245,158,11,0.12)";
+
+      document.getElementById("targetName").textContent = d.Name;
+      document.getElementById("targetMac").textContent = `MAC: ${d.Mac}`;
+      document.getElementById("targetRssi").textContent = `RSSI: ${d.Rssi} dBm`;
+      document.getElementById("targetScanMode").textContent = `LastScanMode: ${d.LastScanMode}`;
+      const pill = document.getElementById("targetTransportPill");
+      pill.textContent = d.Transport;
+      pill.style.color = color;
+      pill.style.borderColor = color;
+      const paired = document.getElementById("targetPairedPill");
+      paired.textContent = d.IsPaired ? "Paired: true" : "Paired: false";
+      paired.className = d.IsPaired
+        ? "px-2 py-0.5 rounded text-[10px] font-mono-tech border text-emerald-300 border-emerald-500/40 bg-emerald-500/10"
+        : "px-2 py-0.5 rounded text-[10px] font-mono-tech border text-[var(--text-secondary)] border-[var(--border-strong)]";
+    }
+
+    function updateConnectingPanel() {
+      const d = devices.find(x => x.Mac === selectedMac) || devices[0];
+      const isBle = d.Transport === "BLE";
+      const color = isBle ? "#22d3ee" : "#f59e0b";
+      document.getElementById("txPath").setAttribute("stroke", color);
+      document.getElementById("rxPath").setAttribute("stroke", color);
+      document.getElementById("svgTargetBox").setAttribute("stroke", color);
+      document.getElementById("svgTargetName").textContent = d.Name;
+      document.getElementById("svgTargetMac").textContent = d.Mac;
+      document.getElementById("svgTargetMode").textContent = isBle ? "0xFE2C / GATT" : "BR/EDR / SDP";
+      document.querySelectorAll(".packet-dot").forEach(el => el.setAttribute("fill", color));
+
+      packetTerminal.innerHTML = [
+        `<div class="text-cyan-300">[GATT] Încercare conectare ${d.Mac} (${d.Rssi} dBm) — Retry 1/3 OK</div>`,
+        `<div class="text-slate-300">[GATT] Enumerare servicii: ${d.ServiceUuids.join(", ")}</div>`,
+        `<div class="text-emerald-300">[CCCD] Notify activat pe fe2c1234 / fe2c1235 / fe2c1237</div>`,
+        `<div class="text-amber-300">[KBP ] Payload 80B (ECDH P-256 + AES-128-ECB) pregătit pentru ModelID=${document.getElementById("optModelId").value || "11125027"}</div>`
+      ].join("");
+    }
+
+    function renderFindings() {
+      const data = findingsByMac[selectedMac] || fallbackFindings;
+      const checks = data.checks;
+      const hyps = data.hypotheses;
+      document.getElementById("countPass").textContent = String(checks.filter(c => c.Status === "Pass").length);
+      document.getElementById("countInfo").textContent = String(checks.filter(c => c.Status === "Info").length);
+      document.getElementById("countFail").textContent = String(checks.filter(c => c.Status === "Fail").length);
+      document.getElementById("countConfirmedRisks").textContent = String(data.confirmedRisks);
+
+      document.getElementById("reportChecksContainer").innerHTML = checks.map(c => {
+        const cls = c.Status === "Fail"
+          ? "text-red-300 bg-red-500/15 border-red-500/40"
+          : c.Status === "Pass"
+            ? "text-emerald-300 bg-emerald-500/15 border-emerald-500/40"
+            : "text-yellow-300 bg-yellow-500/15 border-yellow-500/40";
+        return `
+          <div class="p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="font-mono-tech text-[11px] text-[var(--text-muted)]">${c.Id}</span>
+                <span class="text-sm font-semibold text-white">${c.Title}</span>
+              </div>
+              <span class="px-2 py-0.5 rounded text-[10.5px] font-mono-tech border ${cls}">${c.Status} · ${c.Severity}</span>
+            </div>
+            <p class="text-xs font-mono-tech text-[#d1d5db] mt-2">${c.Evidence}</p>
+            <p class="text-xs text-[var(--text-secondary)] mt-1">Remediere: ${c.Remediation}</p>
+          </div>
+        `;
+      }).join("");
+
+      document.getElementById("vulnHypothesesContainer").innerHTML = hyps.map(h => `
+        <div class="rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] p-4 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-mono-tech text-[11px] text-[var(--accent-ble)]">${h.RuleId} · ${h.Cve}</span>
+            <span class="px-2 py-0.5 rounded text-[10.5px] font-mono-tech bg-amber-500/15 text-amber-300 border border-amber-500/40">${h.ConfidenceLabel}</span>
+          </div>
+          <div class="text-sm font-semibold text-white">${h.Name}</div>
+          <div class="w-full h-2 rounded-full bg-[var(--bg-surface)] overflow-hidden">
+            <div class="h-full bg-cyan-400" style="width:${h.Confidence}%"></div>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            ${h.MatchedSignals.map(s => `<span class="px-2 py-0.5 rounded text-[10.5px] font-mono-tech bg-[var(--bg-surface)] border border-[var(--border-strong)] text-[var(--text-secondary)]">${s}</span>`).join("")}
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function switchState(state) {
+      activeState = state;
+      ["scan", "connecting", "findings"].forEach(s => {
+        document.getElementById(`stage-${s}`).classList.toggle("stage-hidden", s !== state);
+      });
+      document.querySelectorAll(".state-btn").forEach(btn => {
+        const active = btn.dataset.state === state;
+        btn.className = active
+          ? "state-btn px-2.5 py-1.5 rounded-md text-xs font-medium bg-cyan-500/20 text-[var(--accent-ble)] border border-cyan-500/40"
+          : "state-btn px-2.5 py-1.5 rounded-md text-xs font-medium text-[var(--text-secondary)] hover:text-white border border-transparent";
+      });
+      if (state === "connecting") updateConnectingPanel();
+      if (state === "findings") renderFindings();
+    }
+
+    // Bindings
+    document.querySelectorAll(".filter-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        activeFilter = btn.dataset.filter;
+        document.querySelectorAll(".filter-btn").forEach(b => b.className = "filter-btn px-2.5 py-1.5 rounded-md text-xs font-medium text-[var(--text-secondary)] hover:text-white");
+        btn.className = "filter-btn px-2.5 py-1.5 rounded-md text-xs font-medium bg-[#1f2937] text-white";
+        renderDevices();
+      });
+    });
+
+    document.querySelectorAll(".state-btn").forEach(btn => btn.addEventListener("click", () => switchState(btn.dataset.state)));
+    document.getElementById("inspectSelectedBtn").addEventListener("click", () => switchState("connecting"));
+    document.getElementById("goToFindingsBtn").addEventListener("click", () => switchState("findings"));
+    document.getElementById("replayAnimBtn").addEventListener("click", updateConnectingPanel);
+
+    document.getElementById("hostConnectedToggle").addEventListener("click", () => {
+      hostConnected = !hostConnected;
+      document.getElementById("hostConnectedLabel").textContent = hostConnected
+        ? "[BR/EDR] Philips TAT3509"
+        : "[CONECTAT] Niciun dispozitiv";
+      renderDevices();
+      appendLog("HOST", "text-amber-400", hostConnected ? "ConnectedDeviceChecker: [BR/EDR] Philips TAT3509 conectat." : "ConnectedDeviceChecker: niciun dispozitiv conectat.");
+    });
+
+    document.getElementById("optNoScanBtn").addEventListener("click", (e) => {
+      noScanMode = !noScanMode;
+      e.currentTarget.textContent = noScanMode ? "--no-scan: ON" : "--no-scan: OFF";
+      updateCliPreview();
+    });
+    document.getElementById("optEncryptedOnlyBtn").addEventListener("click", (e) => {
+      encryptedOnly = !encryptedOnly;
+      e.currentTarget.textContent = encryptedOnly ? "--whisper-encrypted-only: ON" : "--whisper-encrypted-only: OFF";
+      updateCliPreview();
+    });
+    document.getElementById("optDebugBtn").addEventListener("click", (e) => {
+      debugMode = !debugMode;
+      e.currentTarget.textContent = debugMode ? "--debug: ON" : "--debug: OFF";
+      updateCliPreview();
+    });
+    ["optScanSec", "optTarget", "optModelId", "optTimeout", "optEnumTimeout"].forEach(id => {
+      document.getElementById(id).addEventListener("input", updateCliPreview);
+    });
+
+    document.getElementById("btnScanPassive").addEventListener("click", () => {
+      switchState("scan");
+      appendLog("PASIV", "text-cyan-400", `Watcher BLE pornit (${document.getElementById("optScanSec").value}s), RPA/NRPA filtrate, FastPair_ModelID extras.`);
+    });
+    document.getElementById("btnRecon").addEventListener("click", () => {
+      switchState("findings");
+      appendLog("RECON", "text-amber-400", "Triaj pasiv finalizat (9 reguli) -> recon_targets.json actualizat.");
+    });
+    document.getElementById("btnActiveGatt").addEventListener("click", () => {
+      switchState("connecting");
+      document.getElementById("doubleTriageBadge").textContent = "Triaj dublu: activat (al 2-lea triaj OK)";
+      document.getElementById("doubleTriageBadge").className = "text-[10px] px-2 py-0.5 rounded border border-emerald-500/40 text-emerald-300 shrink-0";
+      appendLog("ACTIVE", "text-cyan-300", "Sondă GATT read-only (0x1800/0x180A + reguli) -> al doilea triaj ReconEngine.");
+    });
+    document.getElementById("btnWhisperOneShot").addEventListener("click", () => {
+      switchState("connecting");
+      appendLog("WHISPER", "text-amber-300", "Mod --whisper: scan 30s -> recon -> EncryptedSpec PoC -> raport.json.");
+    });
+    document.getElementById("btnWhisperPoc").addEventListener("click", () => {
+      switchState("connecting");
+      appendLog("OPT-IN", "text-red-400", `KeyBasedPairingProber pe target=${document.getElementById("optTarget").value} (encryptedOnly=${encryptedOnly}).`);
+    });
+    document.getElementById("btnReport").addEventListener("click", () => {
+      switchState("findings");
+      appendLog("REPORT", "text-emerald-400", "raport.json generat: Dispozitive 34 | Pass 11 | Fail 0 | Info 132 | Riscuri confirmate: 0.");
+    });
+    document.getElementById("btnSelfTests").addEventListener("click", () => {
+      switchState("scan");
+      appendLog("SELFTEST", "text-emerald-300", "--whisper-selftest: 29/29 OK | --report-selftest: 9/9 OK.");
+    });
+
+    document.getElementById("startScanBtn").addEventListener("click", () => {
+      isScanning = !isScanning;
+      document.getElementById("startScanLabel").textContent = isScanning ? "Pauză Scanare" : "Reia Scanarea";
+      document.getElementById("scanStateTitle").textContent = isScanning ? "Descoperire Bluetooth Activă" : "Scanare În Pauză";
+      const play = isScanning ? "running" : "paused";
+      document.getElementById("radarSweep").style.animationPlayState = play;
+      ["radarRing1", "radarRing2", "radarRing3"].forEach(id => document.getElementById(id).style.animationPlayState = play);
+    });
+
+    document.getElementById("clearConsoleBtn").addEventListener("click", () => { scanLogFeed.innerHTML = ""; });
+
+    const drawer = document.getElementById("specDrawer");
+    const backdrop = document.getElementById("drawerBackdrop");
+    function setDrawer(open) {
+      drawer.classList.toggle("closed", !open);
+      backdrop.classList.toggle("hidden", !open);
+    }
+    document.getElementById("toggleSpecBtn").addEventListener("click", () => setDrawer(true));
+    document.getElementById("closeSpecBtn").addEventListener("click", () => setDrawer(false));
+    backdrop.addEventListener("click", () => setDrawer(false));
+
+    // Init
+    updateCliPreview();
+    renderDevices();
+    updateTargetHeader();
+    updateConnectingPanel();
+    renderFindings();
+    appendLog("INFO", "text-emerald-400", "OUI: 40765 prefixe | SIG: 4071 companii | Reguli: 9 (vulnerabilities.json).");
+    appendLog("DB", "text-cyan-400", "devices_db.json încărcat (35 dispozitive, migrare LE- activă).");
+  </script>
+</body>
+</html>

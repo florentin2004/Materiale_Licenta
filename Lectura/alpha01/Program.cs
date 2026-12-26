@@ -8,7 +8,21 @@ namespace BluetoothAuditor;
 
 public class Program
 {
-    public static async Task<int> Main(string[] args)
+    [STAThread]
+    public static int Main(string[] args)
+    {
+        if (args.Any(a => string.Equals(a, "--gui", StringComparison.OrdinalIgnoreCase)))
+        {
+            var app = new System.Windows.Application();
+            app.ShutdownMode = System.Windows.ShutdownMode.OnMainWindowClose;
+            app.Run(new GuiWpf.MainWindow());
+            return 0;
+        }
+
+        return RunCliAsync(args).GetAwaiter().GetResult();
+    }
+
+    internal static async Task<int> RunCliAsync(string[] args)
     {
         var parseResult = ScanOptions.Parse(args);
         var opts = parseResult.Options;

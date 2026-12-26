@@ -260,6 +260,7 @@ public class ScanOptions
           --debug                  Afiseaza detalii suplimentare la scanare/filtrare.
           --timeout=<sec>          Timeout conectare pentru sondele active (implicit: 15).
           --enum-timeout=<sec>     Timeout enumerare servicii GATT (implicit: 15).
+          --gui                    Interfață grafică WPF (GYO).
           --help, -h               Afiseaza acest mesaj si iese.
 
         Alias-uri pastrate pentru compatibilitate:
